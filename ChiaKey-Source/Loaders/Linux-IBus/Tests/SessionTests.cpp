@@ -99,11 +99,15 @@ int main(int argc, char** argv) {
   d = session.display();
   Check(!d.commit.empty() && d.preedit.empty(), "commits the pick: '" + d.commit + "'");
 
+  // Smart Mandarin learns picks, so what su3 composes now depends on the
+  // lexicon and the pick above: compare with what it composed, not 你
   Type(session, "su3");
+  const std::string composed = session.display().preedit;
   session.processKey(' ', 0);
   Check(session.processKey(kEscape, 0), "Esc closes the candidates");
   d = session.display();
-  Check(!d.candidatesVisible && d.preedit == "你", "the composition stays");
+  Check(!d.candidatesVisible && d.preedit == composed && !composed.empty(),
+        "the composition stays: '" + d.preedit + "'");
   session.reset();
   Check(!session.composing(), "reset clears it");
 
@@ -124,10 +128,11 @@ int main(int argc, char** argv) {
   session.reset();
 
   Type(session, "su3");
+  const std::string beforeSwitch = session.display().preedit;
   session.processKey(kShiftL, 0);
   session.processKey(kShiftL, kShift | kRelease);
   d = session.display();
-  Check(!session.chineseMode() && d.commit == "你" && d.preedit.empty(),
+  Check(!session.chineseMode() && d.commit == beforeSwitch && !d.commit.empty() && d.preedit.empty(),
         "switching mode commits the composition: '" + d.commit + "'");
   session.setChineseMode(true);
 

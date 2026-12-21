@@ -62,10 +62,16 @@ ic.connect("update-lookup-table", on_table)
 ic.connect("hide-lookup-table", lambda _ic: tables.append(([], False)))
 
 ic.focus_in()
-ic.set_engine("chiakey")
-pump(1.5)
-engine = ic.get_engine()
-check(engine is not None and engine.get_name() == "chiakey", "the input context runs chiakey")
+# The global engine, as GNOME sets it: newer IBus ignores a client's own
+# InputContext.SetEngine.
+check(bus.set_global_engine("chiakey"), "ibus-daemon switches to chiakey")
+for _ in range(50):
+    pump(0.1)
+    engine = bus.get_global_engine()
+    if engine is not None and engine.get_name() == "chiakey":
+        break
+check(engine is not None and engine.get_name() == "chiakey", "chiakey is the engine in use")
+pump(0.5)
 
 
 def key(keyval, state=0):

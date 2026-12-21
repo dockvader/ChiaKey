@@ -1,3 +1,4 @@
+// X keysyms and IBus modifier bits to the engine's key codes and modifiers.
 #include <gtest/gtest.h>
 
 #include "KeyMapping.h"

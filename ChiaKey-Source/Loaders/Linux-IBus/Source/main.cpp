@@ -20,6 +20,7 @@
 
 namespace {
 
+// ibus-daemon went away (logout, ibus exit): leave the main loop and save.
 void OnDisconnected(IBusBus*, gpointer) { ibus_quit(); }
 
 }  // namespace
@@ -59,7 +60,9 @@ int main(int argc, char** argv) {
   g_object_ref_sink(factory);
   ibus_factory_add_engine(factory, "chiakey", CHIAKEY_TYPE_IBUS_ENGINE);
 
+  // Every new input context that chooses "chiakey" gets a ChiaKeyIBusEngine.
   if (launchedByIBus) {
+    // ibus-daemon started us from chiakey.xml and waits for this name
     ibus_bus_request_name(bus, "org.freedesktop.IBus.ChiaKey", 0);
   } else {
     IBusComponent* component = ibus_component_new(

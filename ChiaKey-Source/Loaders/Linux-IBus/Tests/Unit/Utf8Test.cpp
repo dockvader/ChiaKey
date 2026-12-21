@@ -1,3 +1,5 @@
+// CodePointCount and SubstringByCodePoints: IBus counts preedit offsets in
+// code points, and the lexicon has characters outside the BMP (4 UTF-8 bytes).
 #include <gtest/gtest.h>
 
 #include "Session.h"

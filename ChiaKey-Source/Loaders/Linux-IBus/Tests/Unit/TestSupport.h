@@ -38,8 +38,10 @@ inline std::shared_ptr<ChiaKey::Runtime> FixtureRuntime(bool learningPaused) {
   ChiaKey::RuntimePaths paths;
   paths.lexiconDatabasePath = dir + "/lexicon.db";
   paths.writablePath = dir;
+  // the IBus host's settings (HostConfig::Load) where they differ from the core's
   ChiaKey::EngineConfig config;
   config.candidateSelectionKeys = "1234567890";
+  config.expandableCandidatePanel = false;
   config.learningPaused = learningPaused;
   auto runtime = ChiaKey::Runtime::Create(paths, config, &error);
   if (!runtime) ADD_FAILURE() << "runtime: " << error;

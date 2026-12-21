@@ -14,6 +14,8 @@
 #include <string>
 
 #include "HostConfig.h"
+#include "OVBase.h"
+#include "OVKey.h"
 #include "Session.h"
 
 namespace {
@@ -24,21 +26,27 @@ using ChiaKeyLinux::Session;
 
 // --- the process's runtime --------------------------------------------------
 
+// State shared by every input context of the process.
 struct Host {
   bool started = false;
+  // null when the lexicon is missing or will not open; error says why
   std::shared_ptr<ChiaKey::Runtime> runtime;
   std::string error;
   HostConfig config;
+  // chiakey.conf's mtime when config was read, to notice an edit
   std::time_t configTime = 0;
   // Chinese or English, shared by every input context like on macOS
   bool chinese = true;
 };
 
+// Function-local, so it is built on first use in the engine's init.
 Host& TheHost() {
   static Host host;
   return host;
 }
 
+// The settings the engine keeps in its modules rather than in EngineConfig.
+// Changing either rebuilds every engine context, so only on a real change.
 void ApplyModuleSettings() {
   Host& host = TheHost();
   if (!host.runtime) return;
@@ -51,6 +59,8 @@ void ApplyModuleSettings() {
   }
 }
 
+// Opens the runtime on first use. Without a lexicon the host still runs:
+// keys pass through and the auxiliary text says what is missing.
 void StartHost() {
   Host& host = TheHost();
   if (host.started) return;
@@ -81,6 +91,8 @@ void StartHost() {
   }
 }
 
+// Rereads chiakey.conf when it changed since it was read (checked on focus
+// in), so an edit applies without restarting IBus.
 void ReloadConfigIfChanged() {
   Host& host = TheHost();
   const std::time_t modified = HostConfig::ModificationTime();
@@ -93,6 +105,8 @@ void ReloadConfigIfChanged() {
   }
 }
 
+// Writes the panel's toggles to chiakey.conf and applies them; the mtime is
+// taken so the write does not count as an edit to reload.
 void SaveConfig() {
   Host& host = TheHost();
   host.config.save();
@@ -103,6 +117,7 @@ void SaveConfig() {
   }
 }
 
+// Writes learning a busy database put off; normally the engine saves as it goes.
 void SaveLearning() {
   Host& host = TheHost();
   if (host.runtime && host.runtime->hasUnsavedLearning()) host.runtime->saveLearning();
@@ -115,11 +130,13 @@ void SaveLearning() {
 struct _ChiaKeyIBusEngine {
   IBusEngine parent;
   Session* session;
+  // reused for every update of the candidate list
   IBusLookupTable* table;
+  // the panel menu; the three below are owned by it
   IBusPropList* properties;
-  IBusProperty* modeProperty;
-  IBusProperty* learningProperty;
-  IBusProperty* associatedProperty;
+  IBusProperty* modeProperty;        // 中/英; also the indicator's symbol (icon_prop_key)
+  IBusProperty* learningProperty;    // 暫停學習 toggle
+  IBusProperty* associatedProperty;  // 聯想詞 toggle
 };
 
 struct _ChiaKeyIBusEngineClass {
@@ -134,8 +151,11 @@ ChiaKeyIBusEngine* Self(IBusEngine* engine) {
   return reinterpret_cast<ChiaKeyIBusEngine*>(engine);
 }
 
+// A floating IBusText: the IBus call it is passed to takes it.
 IBusText* Text(const std::string& string) { return ibus_text_new_from_string(string.c_str()); }
 
+// Brings the panel menu in line with the mode and the settings; notify sends
+// the changes to the panel (not needed right before registering the list).
 void UpdateProperties(ChiaKeyIBusEngine* self, bool notify) {
   Host& host = TheHost();
   const bool chinese = self->session->chineseMode();
@@ -153,7 +173,8 @@ void UpdateProperties(ChiaKeyIBusEngine* self, bool notify) {
   }
 }
 
-// Shows what the engine's state asks for.
+// Shows what the engine's state asks for: commits, then the preedit, the
+// candidate list and the auxiliary text.
 void Refresh(ChiaKeyIBusEngine* self) {
   IBusEngine* engine = IBUS_ENGINE(self);
   const Display display = self->session->display();
@@ -172,7 +193,8 @@ void Refresh(ChiaKeyIBusEngine* self) {
       ibus_text_append_attribute(text, IBUS_ATTR_TYPE_BACKGROUND, 0xc8d8f8, start, end);
       ibus_text_append_attribute(text, IBUS_ATTR_TYPE_FOREGROUND, 0x000000, start, end);
     }
-    // focus moving away commits what the app shows, as a KeyKey user expects
+    // IBUS_ENGINE_PREEDIT_COMMIT: when focus moves away, the client commits
+    // the preedit as shown instead of dropping it
     ibus_engine_update_preedit_text_with_mode(engine, text, display.preeditCursor, TRUE,
                                               IBUS_ENGINE_PREEDIT_COMMIT);
   }
@@ -189,6 +211,7 @@ void Refresh(ChiaKeyIBusEngine* self) {
     const std::string& keys = TheHost().config.engine.candidateSelectionKeys;
     for (unsigned i = 0; i < display.candidatesPerPage && i < keys.size(); ++i)
       ibus_lookup_table_set_label(table, i, Text(std::string(1, keys[i])));
+    // IBus pages the table itself and shows the page holding the cursor
     ibus_lookup_table_set_cursor_pos(table, display.highlightedCandidate);
     ibus_engine_update_lookup_table(engine, table, TRUE);
   } else {
@@ -205,12 +228,15 @@ void Refresh(ChiaKeyIBusEngine* self) {
   }
 }
 
+// The settings the Session itself reads.
 void ApplySessionSettings(ChiaKeyIBusEngine* self) {
   const Host& host = TheHost();
   self->session->setShiftTogglesMode(host.config.shiftTogglesMode);
   self->session->setHorizontalCandidates(host.config.engine.horizontalCandidatePanel);
 }
 
+// Every key press and release. Refreshes only when something may have
+// changed, so passing keys through costs no D-Bus traffic.
 gboolean ProcessKeyEvent(IBusEngine* engine, guint keyval, guint /*keycode*/, guint modifiers) {
   ChiaKeyIBusEngine* self = Self(engine);
   const bool handled = self->session->processKey(keyval, modifiers);
@@ -223,6 +249,8 @@ gboolean ProcessKeyEvent(IBusEngine* engine, guint keyval, guint /*keycode*/, gu
   return handled;
 }
 
+// An input field got focus: pick up edited settings and the mode another
+// context switched to, and give the panel this engine's menu.
 void FocusIn(IBusEngine* engine) {
   ChiaKeyIBusEngine* self = Self(engine);
   ReloadConfigIfChanged();
@@ -242,6 +270,7 @@ void FocusOut(IBusEngine* engine) {
   SaveLearning();
 }
 
+// The app asked to start over (e.g. the cursor was moved by the mouse).
 void Reset(IBusEngine* engine) {
   ChiaKeyIBusEngine* self = Self(engine);
   self->session->reset();
@@ -250,26 +279,30 @@ void Reset(IBusEngine* engine) {
   ibus_engine_hide_auxiliary_text(engine);
 }
 
+// Another input method was chosen.
 void Disable(IBusEngine* engine) {
   Reset(engine);
   SaveLearning();
 }
 
+// The panel's page and cursor buttons and the mouse wheel over the list.
 void SendKey(IBusEngine* engine, int keyCode) {
   ChiaKeyIBusEngine* self = Self(engine);
   if (self->session->sendKeyCode(keyCode)) Refresh(self);
 }
 
-void PageUp(IBusEngine* engine) { SendKey(engine, 11); }
-void PageDown(IBusEngine* engine) { SendKey(engine, 12); }
-void CursorUp(IBusEngine* engine) { SendKey(engine, 30); }
-void CursorDown(IBusEngine* engine) { SendKey(engine, 31); }
+void PageUp(IBusEngine* engine) { SendKey(engine, OpenVanilla::OVKeyCode::PageUp); }
+void PageDown(IBusEngine* engine) { SendKey(engine, OpenVanilla::OVKeyCode::PageDown); }
+void CursorUp(IBusEngine* engine) { SendKey(engine, OpenVanilla::OVKeyCode::Up); }
+void CursorDown(IBusEngine* engine) { SendKey(engine, OpenVanilla::OVKeyCode::Down); }
 
+// A candidate clicked in the panel; index is within the page shown.
 void CandidateClicked(IBusEngine* engine, guint index, guint /*button*/, guint /*state*/) {
   ChiaKeyIBusEngine* self = Self(engine);
   if (self->session->selectCandidateOnPage(index)) Refresh(self);
 }
 
+// A panel menu item; for a toggle, state is its new state.
 void PropertyActivate(IBusEngine* engine, const gchar* name, guint state) {
   ChiaKeyIBusEngine* self = Self(engine);
   Host& host = TheHost();
@@ -295,11 +328,14 @@ void PropertyActivate(IBusEngine* engine, const gchar* name, guint state) {
   UpdateProperties(self, true);
 }
 
+// A visible, enabled menu item, unchecked until UpdateProperties.
 IBusProperty* NewProperty(const char* key, IBusPropType type, const char* label, const char* tooltip) {
   return ibus_property_new(key, type, Text(label), nullptr, Text(tooltip), TRUE, TRUE,
                            PROP_STATE_UNCHECKED, nullptr);
 }
 
+// IBusObject's destroy, not GObject's finalize: IBus calls it when the input
+// context goes away.
 void Destroy(IBusObject* object) {
   ChiaKeyIBusEngine* self = reinterpret_cast<ChiaKeyIBusEngine*>(object);
   SaveLearning();
@@ -328,6 +364,7 @@ static void chiakey_ibus_engine_class_init(ChiaKeyIBusEngineClass* klass) {
   engine->property_activate = PropertyActivate;
 }
 
+// A new input context: its own Engine on the shared runtime.
 static void chiakey_ibus_engine_init(ChiaKeyIBusEngine* self) {
   StartHost();
   Host& host = TheHost();

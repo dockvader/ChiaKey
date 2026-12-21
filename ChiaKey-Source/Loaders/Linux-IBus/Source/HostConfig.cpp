@@ -18,7 +18,8 @@ namespace {
 
 constexpr const char* kGroup = "ChiaKey";
 
-// Written when there is no file yet: the defaults, each with what it does.
+// Written when there is no file yet: the defaults, each with what it does,
+// in the user's language. Load() reads the same keys back.
 constexpr const char* kTemplate = R"(# 千秋輸入法（IBus）設定。存檔後切換一次視窗或輸入框即套用，不必重開 IBus。
 
 [ChiaKey]
@@ -102,6 +103,7 @@ std::time_t HostConfig::ModificationTime() {
 
 HostConfig HostConfig::Load() {
   HostConfig config;
+  // defaults that differ from ChiaKey::EngineConfig's
   config.engine.horizontalCandidatePanel = false;
   config.engine.candidateSelectionKeys = "1234567890";
 
@@ -145,8 +147,9 @@ HostConfig HostConfig::Load() {
     config.startInChinese = GetBool(file, "StartInChinese", config.startInChinese);
   }
   g_key_file_free(file);
-  // a vertical list on a desktop has no arrow key to spare for expanding it
-  config.engine.expandableCandidatePanel = !config.engine.horizontalCandidatePanel;
+  // The engine can expand a vertical list into columns of pages (Right
+  // arrow); IBus's lookup table shows one list only, so it is never expanded.
+  config.engine.expandableCandidatePanel = false;
   return config;
 }
 

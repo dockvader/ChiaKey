@@ -16,6 +16,7 @@ namespace ChiaKeyLinux {
 using OpenVanilla::OVKeyCode;
 
 
+// Counts lead bytes: every byte that is not a UTF-8 continuation (10xxxxxx).
 unsigned CodePointCount(const std::string& utf8) {
   unsigned count = 0;
   for (unsigned char c : utf8)
@@ -23,6 +24,8 @@ unsigned CodePointCount(const std::string& utf8) {
   return count;
 }
 
+// Walks the code point boundaries (and the end of the string) to find the
+// byte offsets of start and start + length.
 std::string SubstringByCodePoints(const std::string& utf8, unsigned start, unsigned length) {
   size_t begin = utf8.size();
   size_t end = utf8.size();
@@ -88,6 +91,7 @@ bool Session::processKey(uint32_t keyval, uint32_t state) {
 
   const bool isComposing = composing();
   const ChiaKey::KeyModifiers modifiers = ModifiersFrom(state);
+  // Super/Meta shortcuts (window management, launchers) are the desktop's
   if ((state & (kSuperMask | kMetaMask)) && !isComposing) return false;
 
   if (const int keyCode = SpecialKeyCode(keyval)) {
@@ -104,7 +108,10 @@ bool Session::processKey(uint32_t keyval, uint32_t state) {
     return handle(character, std::string(1, character), keypad);
   }
 
+  // printable ASCII: keysyms 0x20-0x7e equal their characters
   if (keyval >= 0x20 && keyval <= 0x7e) {
+    // Ctrl+C and the like are the app's; while composing they go to the
+    // engine, which has its own Ctrl shortcuts (e.g. adding a phrase)
     if ((modifiers.ctrl || modifiers.alt) && !isComposing) return false;
     const char character = static_cast<char>(keyval);
     const std::string text(1, character);
@@ -118,6 +125,7 @@ bool Session::processKey(uint32_t keyval, uint32_t state) {
     }
     return false;
   }
+  // a function key, or a keysym of a non-Latin layout: not the engine's
   return false;
 }
 
@@ -126,6 +134,8 @@ bool Session::selectCandidateOnPage(unsigned indexInPage) {
   const ChiaKey::EngineState state = engine_->snapshot();
   const ChiaKey::CandidateState& panel = state.candidateState;
   if (!panel.visible || panel.candidatesPerPage == 0) return false;
+  // the panel numbers candidates within the page it shows, which is the
+  // engine's current page: IBus pages the lookup table the same way
   const size_t index = panel.currentPage * panel.candidatesPerPage + indexInPage;
   if (index >= panel.candidates.size()) return false;
   return engine_->selectCandidate(index);
@@ -147,6 +157,8 @@ void Session::collectCommit() {
 
 void Session::commitComposition() {
   if (!engine_) return;
+  // Esc closes an open list without picking; the first Return may only turn
+  // a pending reading into a character, so a few tries are allowed.
   for (int attempt = 0; attempt < 3 && engine_->isComposing(); ++attempt) {
     if (engine_->snapshot().candidateState.visible) handle(OVKeyCode::Esc, "", {});
     handle(OVKeyCode::Return, "", {});
@@ -183,6 +195,9 @@ Display Session::display() {
   display.commit.swap(pendingCommit_);
   if (!engine_) return display;
 
+  // The engine reports the composing text and the reading apart; the reading
+  // is shown at the cursor (as on macOS and Windows), so offsets at or after
+  // the cursor move right by its length.
   const ChiaKey::EngineState state = engine_->snapshot();
   const unsigned composingLength = CodePointCount(state.composingText);
   const unsigned cursor = std::min<unsigned>(state.cursorPosition, composingLength);

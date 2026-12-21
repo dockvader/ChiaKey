@@ -9,8 +9,10 @@
 從 Releases 下載 `ibus-chiakey_<版本>_amd64.deb`（tag `linux-v<版本>`）。每次 push，GitHub Actions 的
 「Linux (IBus)」workflow 也會產出同樣的 .deb（artifact `ibus-chiakey-deb`）。
 
-發布新版：把 `CMakeLists.txt` 的 `project(... VERSION x.y.z)` 改好後，push tag `linux-vx.y.z`，
-workflow 建置、測試後會自動建立 release 並附上 .deb。
+發布新版：把 `CMakeLists.txt` 的 `project(... VERSION x.y.z)` 改好並推上 `main`，到 Actions →
+「Linux (IBus)」→ Run workflow，分支選 `main`、勾選 publish。workflow 建置、測試通過後會建立 tag
+`linux-vx.y.z` 與 release 並附上 .deb；該版本已發布過時會停下，不會覆蓋。自己 push tag `linux-vx.y.z`
+或在 GitHub 上建立 release 也可以，workflow 一樣會補上 .deb。
 
 ```sh
 sudo apt install ./ibus-chiakey_2.0.0_amd64.deb

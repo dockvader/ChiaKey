@@ -2,6 +2,11 @@ name: Linux (IBus)
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: '建置測試通過後發布 release（tag linux-v<CMakeLists.txt 的版本>，只在 main）'
+        type: boolean
+        default: false
   push:
     # a linux-v<version> tag also publishes the .deb as a release; path filters
     # are not evaluated for tag pushes
@@ -84,14 +89,20 @@ jobs:
 
   release:
     needs: deb
-    if: startsWith(github.ref, 'refs/tags/linux-v')
+    # a pushed linux-v* tag, or a manual run on main with publish ticked
+    if: >-
+      startsWith(github.ref, 'refs/tags/linux-v') ||
+      (github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
         with:
-          sparse-checkout: Packaging/LexiconV2
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            Packaging/LexiconV2/bundled-package.env
+            ChiaKey-Source/Loaders/Linux-IBus/CMakeLists.txt
 
       - uses: actions/download-artifact@v4
         with:
@@ -101,8 +112,14 @@ jobs:
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
+          if [[ "$GITHUB_REF" == refs/tags/linux-v* ]]; then
+            TAG="$GITHUB_REF_NAME"
+          else
+            # a manual run tags the version the package was built as
+            TAG="linux-v$(sed -n 's/^project(ibus_chiakey VERSION \([0-9][0-9.]*\).*/\1/p' \
+              ChiaKey-Source/Loaders/Linux-IBus/CMakeLists.txt)"
+          fi
           version="${TAG#linux-v}"
           deb="dist/ibus-chiakey_${version}_amd64.deb"
           # the tag must name the version the package was built as (CMakeLists.txt)
@@ -129,9 +146,17 @@ jobs:
           NOTES
           title="千秋輸入法 Linux（IBus）${version}"
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+              echo "$TAG is already released: raise the version in ChiaKey-Source/Loaders/Linux-IBus/CMakeLists.txt first" >&2
+              exit 1
+            fi
             # made by hand on GitHub along with its tag: fill it in
             gh release upload "$TAG" "$deb" --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
+          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            # creates the tag on the commit that was built and tested
+            gh release create "$TAG" "$deb" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "$title" --notes-file notes.md
           else
             gh release create "$TAG" "$deb" --repo "$GITHUB_REPOSITORY" \
               --title "$title" --notes-file notes.md --verify-tag

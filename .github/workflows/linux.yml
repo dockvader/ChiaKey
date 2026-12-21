@@ -3,6 +3,12 @@ name: Linux (IBus)
 on:
   workflow_dispatch:
   push:
+    # a linux-v<version> tag also publishes the .deb as a release; path filters
+    # are not evaluated for tag pushes
+    tags:
+      - 'linux-v*'
+    branches:
+      - '**'
     paths:
       - 'ChiaKey-Source/Loaders/Linux-IBus/**'
       - 'ChiaKey-Source/Frameworks/**'
@@ -75,3 +81,51 @@ jobs:
           name: ibus-chiakey-deb
           path: ${{ env.BUILD }}/ibus-chiakey_*.deb
           if-no-files-found: error
+
+  release:
+    needs: deb
+    if: startsWith(github.ref, 'refs/tags/linux-v')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: Packaging/LexiconV2
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: ibus-chiakey-deb
+          path: dist
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="${TAG#linux-v}"
+          deb="dist/ibus-chiakey_${version}_amd64.deb"
+          # the tag must name the version the package was built as (CMakeLists.txt)
+          [[ -f "$deb" ]] || { echo "no $deb: the tag does not match the project version" >&2; ls dist; exit 1; }
+          sha="$(sha256sum "$deb" | cut -d' ' -f1)"
+          lexicon="$(sed -n 's/^LEXICON_V2_TAG=//p' Packaging/LexiconV2/bundled-package.env)"
+          cat > notes.md <<NOTES
+          千秋輸入法的 Linux 版：IBus 輸入法引擎，給 Ubuntu 24.04 等使用 IBus 的桌面。內附詞庫 ${lexicon}。
+
+          ## 安裝
+
+          \`\`\`sh
+          sudo apt install ./ibus-chiakey_${version}_amd64.deb
+          ibus restart
+          \`\`\`
+
+          然後在「設定 → 鍵盤 → 輸入來源」按「+」，選「漢語（台灣）」→「千秋輸入法」，用 Super+空白鍵 切換。
+
+          - 單按 Shift 切換中英；輸入法選單有暫停學習、聯想詞與設定檔。
+          - 設定檔：\`~/.config/chiakey/chiakey.conf\`（鍵盤排列、選字鍵、候選字橫排、標點寬度等）。
+          - 說明：[ChiaKey-Source/Loaders/Linux-IBus/README.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/ChiaKey-Source/Loaders/Linux-IBus/README.md)
+
+          SHA-256：\`${sha}\`
+          NOTES
+          gh release create "$TAG" "$deb" --repo "$GITHUB_REPOSITORY" \
+            --title "千秋輸入法 Linux（IBus）${version}" --notes-file notes.md --verify-tag

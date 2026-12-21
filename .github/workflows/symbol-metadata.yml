@@ -17,6 +17,9 @@ jobs:
   # real test failure on a runner is final: retrying it elsewhere could hide it.
   # xcode-27 goes first because macos-26 stalls more often now, and a stalled first job marks the run failed.
   compatibility-xcode-27:
+    # a fork has neither these runners' setup nor the release tags the checks
+    # compare with, so every job runs in chiakich/ChiaKey only
+    if: ${{ github.repository == 'chiakich/ChiaKey' }}
     runs-on: xcode-27
     timeout-minutes: 8
     continue-on-error: true
@@ -35,7 +38,7 @@ jobs:
 
   compatibility-macos-26:
     needs: compatibility-xcode-27
-    if: ${{ !cancelled() && needs.compatibility-xcode-27.outputs.acquired != 'true' }}
+    if: ${{ github.repository == 'chiakich/ChiaKey' && !cancelled() && needs.compatibility-xcode-27.outputs.acquired != 'true' }}
     runs-on: macos-26
     timeout-minutes: 8
     continue-on-error: true
@@ -55,7 +58,7 @@ jobs:
   compatibility-intel:
     needs: [compatibility-xcode-27, compatibility-macos-26]
     if: >-
-      ${{ !cancelled()
+      ${{ github.repository == 'chiakich/ChiaKey' && !cancelled()
         && needs.compatibility-xcode-27.outputs.acquired != 'true'
         && needs.compatibility-macos-26.outputs.acquired != 'true' }}
     runs-on: macos-15-intel
@@ -73,7 +76,7 @@ jobs:
   # The one check to read: it passes when whichever runner ran the checks passed.
   compatibility:
     needs: [compatibility-xcode-27, compatibility-macos-26, compatibility-intel]
-    if: ${{ !cancelled() }}
+    if: ${{ github.repository == 'chiakich/ChiaKey' && !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

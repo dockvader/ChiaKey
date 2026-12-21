@@ -6,8 +6,10 @@
 
 ## 安裝（.deb）
 
-從 Releases 下載 `ibus-chiakey_<版本>_amd64.deb`（tag `linux-v<版本>`）。每次 push，GitHub Actions 的
-「Linux (IBus)」workflow 也會產出同樣的 .deb（artifact `ibus-chiakey-deb`）。
+從 Releases（tag `linux-v<版本>`）下載符合你 Ubuntu 版本的 .deb：Ubuntu 24.04 用
+`ibus-chiakey_<版本>_ubuntu24.04_amd64.deb`，22.04 用 `..._ubuntu22.04_amd64.deb`
+（`lsb_release -rs` 可查版本）。.deb 依賴建置它的系統的 library 版本，所以兩版不能互換。
+每次 push，GitHub Actions 的「Linux (IBus)」workflow 也會產出這兩個檔（artifact `ibus-chiakey-deb-ubuntu-*`）。
 
 發布新版：把 `CMakeLists.txt` 的 `project(... VERSION x.y.z)` 改好並推上 `main`，到 Actions →
 「Linux (IBus)」→ Run workflow，分支選 `main`、勾選 publish。workflow 建置、測試通過後會建立 tag
@@ -15,7 +17,7 @@
 或在 GitHub 上建立 release 也可以，workflow 一樣會補上 .deb。
 
 ```sh
-sudo apt install ./ibus-chiakey_2.0.0_amd64.deb
+sudo apt install ./ibus-chiakey_2.0.0_ubuntu24.04_amd64.deb   # 換成你下載的檔名
 ibus restart            # 或登出再登入
 ```
 

@@ -87,7 +87,27 @@ set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "ChiaKey Smart Bopomofo input method for I
 set(CPACK_PACKAGE_DESCRIPTION
     "千秋輸入法：Yahoo! 奇摩輸入法 / KeyKey 的智慧注音引擎，以 IBus 輸入法引擎執行。")
 set(CPACK_PACKAGING_INSTALL_PREFIX "${CMAKE_INSTALL_PREFIX}")
-set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+# A .deb depends on the library versions of the system it was built on, so
+# each Ubuntu release gets its own, named for it: ibus-chiakey_2.0.0_ubuntu22.04_amd64.deb
+set(CHIAKEY_DEB_DISTRO "" CACHE STRING "Distribution in the .deb's file name (default: from /etc/os-release)")
+if(NOT CHIAKEY_DEB_DISTRO AND EXISTS /etc/os-release)
+    file(STRINGS /etc/os-release _os_id REGEX "^ID=")
+    file(STRINGS /etc/os-release _os_version REGEX "^VERSION_ID=")
+    string(REGEX REPLACE "^ID=\"?([^\"]*)\"?$" "\\1" _os_id "${_os_id}")
+    string(REGEX REPLACE "^VERSION_ID=\"?([^\"]*)\"?$" "\\1" _os_version "${_os_version}")
+    set(CHIAKEY_DEB_DISTRO "${_os_id}${_os_version}")
+endif()
+find_program(DPKG_EXECUTABLE dpkg)
+set(_deb_arch amd64)
+if(DPKG_EXECUTABLE)
+    execute_process(COMMAND "${DPKG_EXECUTABLE}" --print-architecture
+        OUTPUT_VARIABLE _deb_arch OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
+if(CHIAKEY_DEB_DISTRO)
+    set(CPACK_DEBIAN_FILE_NAME "ibus-chiakey_${PROJECT_VERSION}_${CHIAKEY_DEB_DISTRO}_${_deb_arch}.deb")
+else()
+    set(CPACK_DEBIAN_FILE_NAME DEB-DEFAULT)
+endif()
 set(CPACK_DEBIAN_PACKAGE_SECTION utils)
 set(CPACK_DEBIAN_PACKAGE_DEPENDS "ibus")
 set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)

@@ -25,6 +25,18 @@
 `linux-vx.y.z` 與 release 並附上所有套件。該版本已發布過時只補上還沒有的發行版套件，不會覆蓋已發布的檔案。
 自己 push tag `linux-vx.y.z` 或在 GitHub 上建立 release 也可以，workflow 一樣會補上套件。
 
+## 注意事項
+
+- **選對版本。** 套件依賴建置它的系統的 library 版本，裝錯版本 apt／dnf 會拒絕安裝。
+- **裝好後登出再登入，不要用 `ibus restart`。** 在 GNOME 上重開 IBus 可能讓整個桌面工作階段被登出，沒存檔的工作會不見。
+- **打密碼前先按 Shift 切到英文。** 目前還不會自動辨識密碼欄位：在中文模式打密碼，按鍵會變成注音顯示在畫面上，送出的內容也會是錯的。
+- **只支援 IBus。** Ubuntu、Fedora 的 GNOME 預設就是 IBus；改用 Fcitx 5 的桌面（常見於 KDE）不適用。
+- **少數程式可能打不出中文。** 自帶 Qt 而沒附 IBus 外掛的程式（例如用 pip 安裝的 PyQt5 程式）不會把按鍵交給任何輸入法。
+- **Ubuntu 22.04：輸入法選單可能沒有「暫停學習」「聯想詞」。** 打字不受影響；這兩個設定可以直接改設定檔。
+- **移除：** `sudo apt remove ibus-chiakey` 或 `sudo dnf remove ibus-chiakey`，然後登出再登入。
+  設定與學習記錄不會一起刪掉；要清除就刪 `~/.config/chiakey` 和 `~/.local/share/chiakey`。
+- 這是以千秋輸入法原始碼建置的非官方 Linux 版，不是原作者發布的版本。
+
 ## 使用
 
 - 依鍵盤排列直接打注音（預設標準／大千）。空白鍵：一聲；組字中開候選字。Enter 送出。

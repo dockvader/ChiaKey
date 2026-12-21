@@ -93,20 +93,45 @@ done | sort)"
 cat > "$DIST/notes.md" <<NOTES
 千秋輸入法的 Linux 版：IBus 輸入法引擎，給 Ubuntu、Fedora 等使用 IBus 的桌面。內附詞庫 ${lexicon}。
 
+這是以[千秋輸入法](https://github.com/chiakich/ChiaKey)原始碼建置的非官方 Linux 版，不是原作者發布的版本。
+
 ## 安裝
 
 下載符合你的發行版與版本的套件（\`cat /etc/os-release\` 可查），各版本不能互換：
 
 ${listing}
 
-裝好後**登出再登入**（GNOME 上不要用 \`ibus restart\`，可能讓整個桌面工作階段重啟），
-再到「設定 → 鍵盤 → 輸入來源」按「+」，選「漢語（台灣）」→「千秋輸入法」，用 Super+空白鍵 切換。
+1. 安裝上面對應的套件。
+2. **登出再登入**。
+3. 到「設定 → 鍵盤 → 輸入來源」按「+」，選「漢語（台灣）」→「千秋輸入法」。
+4. 用 Super+空白鍵 切換到千秋輸入法。單按 Shift 切換中英。
 
-- 單按 Shift 切換中英；輸入法選單有暫停學習、聯想詞與設定檔。
-- 設定檔：\`~/.config/chiakey/chiakey.conf\`（鍵盤排列、選字鍵、候選字橫排、標點寬度等）。
-- 說明：[ChiaKey-Source/Loaders/Linux-IBus/README.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/ChiaKey-Source/Loaders/Linux-IBus/README.md)
+## 注意事項
 
-SHA-256：
+- **選對版本。** 套件依賴建置它的系統的 library 版本，裝錯版本 apt／dnf 會拒絕安裝（例如 24.04 的套件裝不進 22.04）。
+- **裝好後用登出再登入，不要用 \`ibus restart\`。** 在 GNOME 上重開 IBus 可能讓整個桌面工作階段被登出，沒存檔的工作會不見。
+- **打密碼前先按 Shift 切到英文。** 這版還不會自動辨識密碼欄位：在中文模式打密碼，按鍵會變成注音顯示在畫面上，送出的內容也會是錯的。
+- **只支援 IBus。** Ubuntu、Fedora 的 GNOME 預設就是 IBus；改用 Fcitx 5 的桌面（常見於 KDE）不適用。
+- **少數程式可能打不出中文。** 自帶 Qt 而沒附 IBus 外掛的程式（例如用 pip 安裝的 PyQt5 程式）不會把按鍵交給任何輸入法，這不是千秋的問題。
+- **Ubuntu 22.04：輸入法選單可能沒有「暫停學習」「聯想詞」。** 打字不受影響；這兩個設定可以直接改設定檔。
+- **套件約 120–145 MB**，大部分是內附的詞庫。
+
+## 設定與資料
+
+- 設定檔：\`~/.config/chiakey/chiakey.conf\`（鍵盤排列、選字鍵、候選字橫排、標點寬度、暫停學習、聯想詞等，每項都有中文說明）。存檔後點一下輸入框就套用。
+- 學習記錄與使用者詞：\`~/.local/share/chiakey\`，只有你的帳號讀得到。
+- 完全在本機處理，沒有任何網路連線，打的字不會上傳。
+
+## 移除
+
+- Ubuntu：\`sudo apt remove ibus-chiakey\`；Fedora：\`sudo dnf remove ibus-chiakey\`，然後登出再登入。
+- 移除套件不會刪掉你的設定與學習記錄；要一併清除，刪掉 \`~/.config/chiakey\` 和 \`~/.local/share/chiakey\`。
+
+說明文件：[ChiaKey-Source/Loaders/Linux-IBus/README.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/ChiaKey-Source/Loaders/Linux-IBus/README.md)
+
+## SHA-256
+
+下載後可用 \`sha256sum <檔名>\` 確認檔案完整：
 
 ${sums}
 NOTES

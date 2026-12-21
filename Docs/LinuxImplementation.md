@@ -1,9 +1,10 @@
 # Linux（IBus）實作說明
 
-最後更新：2026-12-21
+最後更新：2026-12-22
 
 Linux 版放在 `ChiaKey-Source/Loaders/Linux-IBus`，是 IBus 輸入法引擎 `ibus-engine-chiakey`，
-以 CMake 建置並用 CPack 打包成 .deb。選 IBus 是因為它是 Ubuntu／GNOME 的預設輸入法框架。
+以 CMake 建置，CPack 在 Debian／Ubuntu 打包成 .deb、在 Fedora 打包成 .rpm。選 IBus 是因為它是
+Ubuntu、Fedora 的 GNOME 預設輸入法框架。
 
 ## 架構
 
@@ -11,7 +12,7 @@ Linux 版放在 `ChiaKey-Source/Loaders/Linux-IBus`，是 IBus 輸入法引擎 `
 ibus-daemon
   -> ibus-engine-chiakey (IBusFactory, main.cpp)
   -> ChiaKeyIBusEngine (IBusEngine 子類別，每個 input context 一個)
-  -> Session (按鍵轉換與顯示邏輯，不依賴 IBus)
+  -> Session (按鍵轉換與顯示邏輯，不依賴 IBus；按鍵對應在 KeyMapping)
   -> ChiaKeyCore (Runtime / Engine) -> OVIMMandarin -> Formosa + Manjusri + SQLite 詞庫
 ```
 
@@ -32,7 +33,7 @@ ibus-daemon
   focus in 時檢查 mtime，有改就重新套用（`Runtime::setConfig`），不必重開 IBus。
 - 面板屬性：中英切換、暫停學習、聯想詞（寫回設定檔）、開啟設定檔（`xdg-open`）。
 - 學習記錄與使用者詞：`~/.local/share/chiakey`（`RuntimePaths::writablePath`）。
-- 詞庫：.deb 內附 V2 套件於 `/usr/share/chiakey/LexiconV2`，以 `lexiconDatabasePath` 載入。
+- 詞庫：套件內附 V2 套件於 `/usr/share/chiakey/LexiconV2`，以 `lexiconDatabasePath` 載入。
   開發與測試可用環境變數 `CHIAKEY_LEXICON_DB` 指定別的 `lexicon.db`。
 
 ## Core 的建置
@@ -46,11 +47,25 @@ Linux 上 core 不需改動：ECDSA verifier 用 OpenSSL，下載器用 libcurl�
 - 沒有 app 內的詞庫更新、圖形設定程式、詞彙編輯器與符號表面板。
 - 只有 IBus；Fcitx 5 需要另一個前端（可共用 `Session`）。
 
+## 套件
+
+每個發行版版本各自建置一個套件，檔名帶發行版與版本（如 `ibus-chiakey_2.0.0_ubuntu22.04_amd64.deb`、
+`ibus-chiakey_2.0.0_fedora45_x86_64.rpm`），因為套件依賴建置它的系統的 library 版本。.deb 的依賴由
+`dpkg-shlibdeps` 算出，.rpm 的由 rpm 自己掃描（AUTOREQ）。CI 目前建置 Ubuntu 22.04、24.04、26.04
+與 Fedora 44、45；GitHub 預計 2027-04-17 停止支援 Ubuntu 22.04 的 runner，之後 22.04 要改在容器裡建置。
+
 ## 驗證
 
-- `Tests/SessionTests.cpp`：用 X keysym 驅動 `Session`，涵蓋組字、注音在游標處、候選字（含 BMP 以外的字）、
-  哪些鍵交給 app、Shift 切換中英與切換時送出組字。
+- 單元測試（GoogleTest，`Tests/Unit/`，`gtest_discover_tests` 讓每個案例都是一個 ctest 測試）：
+  - `Utf8Test`、`KeyMappingTest`：UTF-8 輔助函式與 X keysym／modifier 的對應。
+  - `SessionTest`：在小型測試詞庫上驅動 `Session`，涵蓋組字、注音在游標處、候選字（含 BMP 以外的字、
+    選字鍵、頁內點選）、哪些鍵交給 app、Shift 切換中英、切換時送出組字、沒有引擎時的行為，
+    以及開啟／暫停學習時選字有沒有寫進學習資料庫。
+  - `HostConfigTest`：設定檔的預設值與帶註解的範本、每個設定的讀取、錯誤值退回預設、存檔保留使用者的註解、
+    資料夾權限與環境變數覆寫的路徑。
+  - `RealLexiconTest`：設定 `CHIAKEY_TEST_LEXICON_DB` 時，用正式詞庫測常用詞與多頁候選字的翻頁點選。
 - `Tests/run-ibus-e2e.sh`：在私有 D-Bus session 起 `ibus-daemon`，由 component 檔啟動引擎，
   用 python3-gi 對 input context 打字並檢查 commit、preedit 與 lookup table；
   `--installed` 測已安裝在 `/usr` 的套件。
-- CI（`.github/workflows/linux.yml`）以正式詞庫跑以上測試，再安裝產出的 .deb 跑一次。
+- CI（`.github/workflows/linux.yml`）在每個發行版跑 `Packaging/ci-build-and-test.sh`：建置、
+  單元測試（含正式詞庫案例）、e2e、打包、安裝、再對安裝好的套件跑 e2e。

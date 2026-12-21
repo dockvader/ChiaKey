@@ -8,7 +8,7 @@ on:
         type: boolean
         default: false
   push:
-    # a linux-v<version> tag also publishes the .deb as a release; path filters
+    # a linux-v<version> tag also publishes the packages as a release; path filters
     # are not evaluated for tag pushes
     tags:
       - 'linux-v*'
@@ -34,67 +34,84 @@ permissions:
   contents: read
 
 jobs:
+  # downloaded once for every build: the same pinned V2 package the macOS and
+  # Windows apps ship
+  lexicon:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch the lexicon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: Scripts/fetch-lexicon-v2.sh lexicon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lexicon
+          path: lexicon
+          retention-days: 1
+          if-no-files-found: error
+
+  # one package per distribution release: each depends on its own library versions
   deb:
-    # one .deb per Ubuntu release: each depends on its own library versions
+    needs: lexicon
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-22.04, ubuntu-24.04]
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
     runs-on: ${{ matrix.os }}
-    env:
-      BUILD: ${{ github.workspace }}/build-linux
-      HOST: ChiaKey-Source/Loaders/Linux-IBus
     steps:
       - uses: actions/checkout@v4
-
+      - uses: actions/download-artifact@v4
+        with:
+          name: lexicon
+          path: lexicon
       - name: Install build and test dependencies
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends \
-            cmake ninja-build pkg-config dpkg-dev \
-            libibus-1.0-dev libssl-dev libcurl4-openssl-dev \
+            cmake ninja-build pkg-config dpkg-dev libgtest-dev \
+            libibus-1.0-dev libglib2.0-dev libssl-dev libcurl4-openssl-dev \
             ibus dbus python3-gi gir1.2-ibus-1.0
-
-      # the same pinned V2 package the macOS and Windows apps ship
-      - name: Fetch the lexicon
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: Scripts/fetch-lexicon-v2.sh "$RUNNER_TEMP/lexicon"
-
-      - name: Build
-        run: |
-          cmake -S "$HOST" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DCHIAKEY_LEXICON_DIR="$RUNNER_TEMP/lexicon"
-          cmake --build "$BUILD"
-
-      - name: Session tests
-        run: |
-          mkdir -p "$RUNNER_TEMP/fixture" "$RUNNER_TEMP/data-fixture" "$RUNNER_TEMP/data-real"
-          "$BUILD/chiakey_make_fixture_lexicon" "$RUNNER_TEMP/fixture"
-          "$BUILD/chiakey_session_tests" "$RUNNER_TEMP/fixture/lexicon.db" "$RUNNER_TEMP/data-fixture" fixture
-          "$BUILD/chiakey_session_tests" "$RUNNER_TEMP/lexicon/lexicon.db" "$RUNNER_TEMP/data-real"
-
-      - name: IBus end-to-end test (build tree)
-        run: $HOST/Tests/run-ibus-e2e.sh "$BUILD" "$RUNNER_TEMP/lexicon"
-
-      - name: Package
-        working-directory: ${{ env.BUILD }}
-        run: cpack
-
-      - name: IBus end-to-end test (installed package)
-        run: |
-          sudo apt-get install -y -q "$BUILD"/ibus-chiakey_*.deb
-          dpkg-deb -f "$BUILD"/ibus-chiakey_*.deb Depends
-          $HOST/Tests/run-ibus-e2e.sh --installed
-
+      - name: Build, test, package, install and test again
+        run: ChiaKey-Source/Loaders/Linux-IBus/Packaging/ci-build-and-test.sh build-linux lexicon
       - uses: actions/upload-artifact@v4
         with:
-          name: ibus-chiakey-deb-${{ matrix.os }}
-          path: ${{ env.BUILD }}/ibus-chiakey_*.deb
+          name: ibus-chiakey-${{ matrix.os }}
+          path: build-linux/ibus-chiakey_*.deb
+          if-no-files-found: error
+
+  rpm:
+    needs: lexicon
+    strategy:
+      fail-fast: false
+      matrix:
+        fedora: ['44', '45']
+    runs-on: ubuntu-24.04
+    container: fedora:${{ matrix.fedora }}
+    steps:
+      # before checkout: the container starts with almost nothing
+      - name: Install build and test dependencies
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+            git tar gzip findutils which \
+            cmake ninja-build gcc-c++ pkgconf-pkg-config rpm-build gtest-devel \
+            ibus-devel glib2-devel openssl-devel libcurl-devel \
+            ibus dbus-daemon python3-gobject
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: lexicon
+          path: lexicon
+      - name: Build, test, package, install and test again
+        run: ChiaKey-Source/Loaders/Linux-IBus/Packaging/ci-build-and-test.sh build-linux lexicon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ibus-chiakey-fedora${{ matrix.fedora }}
+          path: build-linux/ibus-chiakey_*.rpm
           if-no-files-found: error
 
   release:
-    needs: deb
+    needs: [deb, rpm]
     # a pushed linux-v* tag, or a manual run on main with publish ticked
     if: >-
       startsWith(github.ref, 'refs/tags/linux-v') ||
@@ -104,74 +121,12 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-        with:
-          sparse-checkout-cone-mode: false
-          sparse-checkout: |
-            Packaging/LexiconV2/bundled-package.env
-            ChiaKey-Source/Loaders/Linux-IBus/CMakeLists.txt
-
       - uses: actions/download-artifact@v4
         with:
-          pattern: ibus-chiakey-deb-*
+          pattern: ibus-chiakey-*
           merge-multiple: true
           path: dist
-
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          if [[ "$GITHUB_REF" == refs/tags/linux-v* ]]; then
-            TAG="$GITHUB_REF_NAME"
-          else
-            # a manual run tags the version the package was built as
-            TAG="linux-v$(sed -n 's/^project(ibus_chiakey VERSION \([0-9][0-9.]*\).*/\1/p' \
-              ChiaKey-Source/Loaders/Linux-IBus/CMakeLists.txt)"
-          fi
-          version="${TAG#linux-v}"
-          # the tag must name the version the packages were built as (CMakeLists.txt)
-          debs=(dist/ibus-chiakey_"${version}"_*.deb)
-          [[ -f "${debs[0]}" ]] || { echo "no ibus-chiakey_${version}_*.deb: the tag does not match the project version" >&2; ls dist; exit 1; }
-          sums="$(cd dist && sha256sum ibus-chiakey_"${version}"_*.deb | awk '{print "- `" $2 "`：`" $1 "`"}')"
-          lexicon="$(sed -n 's/^LEXICON_V2_TAG=//p' Packaging/LexiconV2/bundled-package.env)"
-          cat > notes.md <<NOTES
-          千秋輸入法的 Linux 版：IBus 輸入法引擎，給 Ubuntu 24.04 等使用 IBus 的桌面。內附詞庫 ${lexicon}。
-
-          ## 安裝
-
-          下載符合你 Ubuntu 版本的 .deb（\`lsb_release -rs\` 可查版本）：
-
-          - Ubuntu 24.04：\`ibus-chiakey_${version}_ubuntu24.04_amd64.deb\`
-          - Ubuntu 22.04：\`ibus-chiakey_${version}_ubuntu22.04_amd64.deb\`
-
-          \`\`\`sh
-          sudo apt install ./ibus-chiakey_${version}_ubuntu24.04_amd64.deb   # 換成你下載的檔名
-          ibus restart
-          \`\`\`
-
-          然後在「設定 → 鍵盤 → 輸入來源」按「+」，選「漢語（台灣）」→「千秋輸入法」，用 Super+空白鍵 切換。
-
-          - 單按 Shift 切換中英；輸入法選單有暫停學習、聯想詞與設定檔。
-          - 設定檔：\`~/.config/chiakey/chiakey.conf\`（鍵盤排列、選字鍵、候選字橫排、標點寬度等）。
-          - 說明：[ChiaKey-Source/Loaders/Linux-IBus/README.md](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/ChiaKey-Source/Loaders/Linux-IBus/README.md)
-
-          SHA-256：
-
-          ${sums}
-          NOTES
-          title="千秋輸入法 Linux（IBus）${version}"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-              echo "$TAG is already released: raise the version in ChiaKey-Source/Loaders/Linux-IBus/CMakeLists.txt first" >&2
-              exit 1
-            fi
-            # made by hand on GitHub along with its tag: fill it in
-            gh release upload "$TAG" "${debs[@]}" --repo "$GITHUB_REPOSITORY" --clobber
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
-          elif [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            # creates the tag on the commit that was built and tested
-            gh release create "$TAG" "${debs[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-              --title "$title" --notes-file notes.md
-          else
-            gh release create "$TAG" "${debs[@]}" --repo "$GITHUB_REPOSITORY" \
-              --title "$title" --notes-file notes.md --verify-tag
-          fi
+        run: ChiaKey-Source/Loaders/Linux-IBus/Packaging/publish-release.sh dist

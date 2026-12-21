@@ -4,6 +4,8 @@
 
 #include "Session.h"
 
+#include "KeyMapping.h"
+
 #include <algorithm>
 
 #include "OVBase.h"
@@ -13,95 +15,6 @@ namespace ChiaKeyLinux {
 
 using OpenVanilla::OVKeyCode;
 
-namespace {
-
-// X keysyms (X11/keysymdef.h), named here so this file needs no X or IBus headers.
-constexpr uint32_t XK_BackSpace = 0xff08;
-constexpr uint32_t XK_Tab = 0xff09;
-constexpr uint32_t XK_Return = 0xff0d;
-constexpr uint32_t XK_Escape = 0xff1b;
-constexpr uint32_t XK_Home = 0xff50;
-constexpr uint32_t XK_Left = 0xff51;
-constexpr uint32_t XK_Up = 0xff52;
-constexpr uint32_t XK_Right = 0xff53;
-constexpr uint32_t XK_Down = 0xff54;
-constexpr uint32_t XK_Page_Up = 0xff55;
-constexpr uint32_t XK_Page_Down = 0xff56;
-constexpr uint32_t XK_End = 0xff57;
-constexpr uint32_t XK_KP_Enter = 0xff8d;
-constexpr uint32_t XK_KP_Home = 0xff95;
-constexpr uint32_t XK_KP_Left = 0xff96;
-constexpr uint32_t XK_KP_Up = 0xff97;
-constexpr uint32_t XK_KP_Right = 0xff98;
-constexpr uint32_t XK_KP_Down = 0xff99;
-constexpr uint32_t XK_KP_Page_Up = 0xff9a;
-constexpr uint32_t XK_KP_Page_Down = 0xff9b;
-constexpr uint32_t XK_KP_End = 0xff9c;
-constexpr uint32_t XK_KP_Delete = 0xff9f;
-constexpr uint32_t XK_KP_Multiply = 0xffaa;
-constexpr uint32_t XK_KP_Add = 0xffab;
-constexpr uint32_t XK_KP_Subtract = 0xffad;
-constexpr uint32_t XK_KP_Decimal = 0xffae;
-constexpr uint32_t XK_KP_Divide = 0xffaf;
-constexpr uint32_t XK_KP_0 = 0xffb0;
-constexpr uint32_t XK_KP_9 = 0xffb9;
-constexpr uint32_t XK_Shift_L = 0xffe1;
-constexpr uint32_t XK_Shift_R = 0xffe2;
-constexpr uint32_t XK_Delete = 0xffff;
-constexpr uint32_t XK_ISO_Left_Tab = 0xfe20;
-
-int SpecialKeyCode(uint32_t keyval) {
-  switch (keyval) {
-    case XK_BackSpace: return OVKeyCode::Backspace;
-    case XK_Tab:
-    case XK_ISO_Left_Tab: return OVKeyCode::Tab;
-    case XK_Return:
-    case XK_KP_Enter: return OVKeyCode::Return;
-    case XK_Escape: return OVKeyCode::Esc;
-    case XK_Home:
-    case XK_KP_Home: return OVKeyCode::Home;
-    case XK_End:
-    case XK_KP_End: return OVKeyCode::End;
-    case XK_Left:
-    case XK_KP_Left: return OVKeyCode::Left;
-    case XK_Right:
-    case XK_KP_Right: return OVKeyCode::Right;
-    case XK_Up:
-    case XK_KP_Up: return OVKeyCode::Up;
-    case XK_Down:
-    case XK_KP_Down: return OVKeyCode::Down;
-    case XK_Page_Up:
-    case XK_KP_Page_Up: return OVKeyCode::PageUp;
-    case XK_Page_Down:
-    case XK_KP_Page_Down: return OVKeyCode::PageDown;
-    case XK_Delete:
-    case XK_KP_Delete: return OVKeyCode::Delete;
-    default: return 0;
-  }
-}
-
-char KeypadCharacter(uint32_t keyval) {
-  if (keyval >= XK_KP_0 && keyval <= XK_KP_9) return static_cast<char>('0' + (keyval - XK_KP_0));
-  switch (keyval) {
-    case XK_KP_Multiply: return '*';
-    case XK_KP_Add: return '+';
-    case XK_KP_Subtract: return '-';
-    case XK_KP_Decimal: return '.';
-    case XK_KP_Divide: return '/';
-    default: return 0;
-  }
-}
-
-ChiaKey::KeyModifiers ModifiersFrom(uint32_t state) {
-  ChiaKey::KeyModifiers modifiers;
-  modifiers.shift = state & kShiftMask;
-  modifiers.ctrl = state & kControlMask;
-  modifiers.alt = state & kMod1Mask;
-  modifiers.capsLock = state & kLockMask;
-  return modifiers;
-}
-
-}  // namespace
 
 unsigned CodePointCount(const std::string& utf8) {
   unsigned count = 0;
@@ -143,7 +56,7 @@ bool Session::handle(int keyCode, const std::string& text,
 
 bool Session::processKey(uint32_t keyval, uint32_t state) {
   const bool release = state & kReleaseMask;
-  const bool isShift = keyval == XK_Shift_L || keyval == XK_Shift_R;
+  const bool isShift = keyval == Keysym::Shift_L || keyval == Keysym::Shift_R;
   const uint32_t chords = kControlMask | kMod1Mask | kSuperMask | kMetaMask;
 
   if (release) {
@@ -153,7 +66,7 @@ bool Session::processKey(uint32_t keyval, uint32_t state) {
       shiftAlone_ = false;
       ChiaKey::KeyModifiers modifiers = ModifiersFrom(state);
       modifiers.shift = false;
-      return handle(keyval == XK_Shift_R ? OVKeyCode::RightShift : OVKeyCode::LeftShift, "",
+      return handle(keyval == Keysym::Shift_R ? OVKeyCode::RightShift : OVKeyCode::LeftShift, "",
                     modifiers);
     }
     if (shiftAlone_ && shiftToggles_ && engine_ && !(state & chords)) {

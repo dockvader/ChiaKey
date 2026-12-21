@@ -15,19 +15,9 @@
 
 #include <ChiaKeyCore/ChiaKeyCore.h>
 
-namespace ChiaKeyLinux {
+#include "KeyMapping.h"
 
-// IBus modifier bits (IBusModifierType), which follow X11's.
-enum Modifier : uint32_t {
-  kShiftMask = 1u << 0,
-  kLockMask = 1u << 1,
-  kControlMask = 1u << 2,
-  kMod1Mask = 1u << 3,  // Alt
-  kMod2Mask = 1u << 4,  // NumLock
-  kSuperMask = 1u << 26,
-  kMetaMask = 1u << 28,
-  kReleaseMask = 1u << 30,
-};
+namespace ChiaKeyLinux {
 
 // What the engine's state asks the host to show.
 struct Display {

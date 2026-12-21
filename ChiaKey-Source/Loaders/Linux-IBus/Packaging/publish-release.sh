@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# Publishes the packages in DIST (.deb and .rpm) as a GitHub release; run by
+# .github/workflows/linux.yml from the repository's root, with gh signed in.
+# Usage: publish-release.sh DIST
+#
+# - A pushed linux-v<version> tag names the release. A manual run
+#   (workflow_dispatch) takes the version from CMakeLists.txt and tags the
+#   commit it built.
+# - The tag must name the version the packages were built as.
+# - A release made by hand on GitHub gets the packages attached.
+# - A manual run of a version already released only adds packages for
+#   distributions the release lacks; it never replaces a published one.
+set -euo pipefail
+
+DIST="$1"
+HOST=ChiaKey-Source/Loaders/Linux-IBus
+REPO=(--repo "$GITHUB_REPOSITORY")
+
+if [[ "${GITHUB_REF:-}" == refs/tags/linux-v* ]]; then
+  TAG="$GITHUB_REF_NAME"
+else
+  TAG="linux-v$(sed -n 's/^project(ibus_chiakey VERSION \([0-9][0-9.]*\).*/\1/p' "$HOST/CMakeLists.txt")"
+fi
+version="${TAG#linux-v}"
+manual=0
+[[ "${GITHUB_EVENT_NAME:-}" == workflow_dispatch ]] && manual=1
+
+shopt -s nullglob
+built=("$DIST"/ibus-chiakey_"$version"_*.deb "$DIST"/ibus-chiakey_"$version"_*.rpm)
+if [[ ${#built[@]} -eq 0 ]]; then
+  echo "no ibus-chiakey_${version}_* package: the tag does not match the project version" >&2
+  ls "$DIST" >&2
+  exit 1
+fi
+
+# ubuntu24.04 -> Ubuntu 24.04, fedora45 -> Fedora 45
+distro_of() {
+  local name="${1##*/}" token family number
+  token="${name#ibus-chiakey_"${version}"_}"
+  token="${token%%_*}"
+  family="${token%%[0-9]*}"
+  number="${token#"$family"}"
+  echo "${family^} ${number}"
+}
+
+title="千秋輸入法 Linux（IBus）${version}"
+exists=0
+attached=""
+if gh release view "$TAG" "${REPO[@]}" >/dev/null 2>&1; then
+  exists=1
+  attached="$(gh release view "$TAG" "${REPO[@]}" --json assets -q '.assets[].name')"
+fi
+
+if [[ $exists -eq 1 && $manual -eq 1 ]]; then
+  new=()
+  for f in "${built[@]}"; do grep -qxF "${f##*/}" <<< "$attached" || new+=("$f"); done
+  if [[ ${#new[@]} -eq 0 ]]; then
+    echo "$TAG is already released with every package: raise the version in $HOST/CMakeLists.txt first" >&2
+    exit 1
+  fi
+  echo "adding to $TAG: ${new[*]##*/}"
+  gh release upload "$TAG" "${new[@]}" "${REPO[@]}"
+  # the notes list every package on the release: the ones kept and the ones added
+  mkdir -p "$DIST/kept"
+  gh release download "$TAG" "${REPO[@]}" --dir "$DIST/kept" --skip-existing \
+    --pattern "ibus-chiakey_${version}_*"
+  packages=()
+  for f in "$DIST"/kept/ibus-chiakey_"$version"_*.deb "$DIST"/kept/ibus-chiakey_"$version"_*.rpm; do
+    packages+=("$f")
+  done
+elif [[ $exists -eq 1 ]]; then
+  # made by hand on GitHub along with its tag: fill it in
+  gh release upload "$TAG" "${built[@]}" "${REPO[@]}" --clobber
+  packages=("${built[@]}")
+else
+  packages=("${built[@]}")
+fi
+
+# --- notes: newest release of each distribution first ---------------------------
+lexicon="$(sed -n 's/^LEXICON_V2_TAG=//p' Packaging/LexiconV2/bundled-package.env)"
+listing="$(for f in "${packages[@]}"; do
+  d="$(distro_of "$f")"
+  case "$f" in
+    *.deb) command="sudo apt install ./${f##*/}" ;;
+    *.rpm) command="sudo dnf install ./${f##*/}" ;;
+  esac
+  printf '%s\t- %s：`%s`\n' "$d" "$d" "$command"
+done | sort -t$'\t' -k1,1 -V -r | cut -f2)"
+sums="$(for f in "${packages[@]}"; do
+  printf -- '- `%s`：`%s`\n' "${f##*/}" "$(sha256sum "$f" | cut -d' ' -f1)"
+done | sort)"
+
+cat > "$DIST/notes.md" <<NOTES
+千秋輸入法的 Linux 版：IBus 輸入法引擎，給 Ubuntu、Fedora 等使用 IBus 的桌面。內附詞庫 ${lexicon}。
+
+## 安裝
+
+下載符合你的發行版與版本的套件（\`cat /etc/os-release\` 可查），各版本不能互換：
+
+${listing}
+
+裝好後**登出再登入**（GNOME 上不要用 \`ibus restart\`，可能讓整個桌面工作階段重啟），
+再到「設定 → 鍵盤 → 輸入來源」按「+」，選「漢語（台灣）」→「千秋輸入法」，用 Super+空白鍵 切換。
+
+- 單按 Shift 切換中英；輸入法選單有暫停學習、聯想詞與設定檔。
+- 設定檔：\`~/.config/chiakey/chiakey.conf\`（鍵盤排列、選字鍵、候選字橫排、標點寬度等）。
+- 說明：[ChiaKey-Source/Loaders/Linux-IBus/README.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/ChiaKey-Source/Loaders/Linux-IBus/README.md)
+
+SHA-256：
+
+${sums}
+NOTES
+
+if [[ $exists -eq 1 ]]; then
+  gh release edit "$TAG" "${REPO[@]}" --title "$title" --notes-file "$DIST/notes.md"
+elif [[ $manual -eq 1 ]]; then
+  # creates the tag on the commit that was built and tested
+  gh release create "$TAG" "${packages[@]}" "${REPO[@]}" --target "$GITHUB_SHA" \
+    --title "$title" --notes-file "$DIST/notes.md"
+else
+  gh release create "$TAG" "${packages[@]}" "${REPO[@]}" \
+    --title "$title" --notes-file "$DIST/notes.md" --verify-tag
+fi

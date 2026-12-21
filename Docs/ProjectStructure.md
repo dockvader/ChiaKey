@@ -99,6 +99,7 @@ ChiaKey-Source/Loaders/
 ├── CrossPlatform/       # macOS host 目前仍使用的 shared loader helpers
 ├── OSX-IMK/             # 目前發佈中的 macOS InputMethodKit host
 ├── Windows-TSF/         # Windows TSF host、設定程式與更新 helper
+├── Linux-IBus/          # Linux IBus 輸入法引擎（CMake，.deb）
 └── iOS-Keyboard/        # iOS host placeholder; implementation can live in a separate repo
 ```
 
@@ -108,6 +109,8 @@ migration，否則不要直接更名或搬動這個資料夾。
 `Windows-TSF` 透過 `ChiaKeyEngine` 接入 `ChiaKeyCore`，使用 CMake / MSVC 建置。
 開發流程見 [CONTRIBUTING.md](../CONTRIBUTING.md#windows-開發)，平台架構與限制見
 [WindowsImplementation.md](WindowsImplementation.md)。
+
+`Linux-IBus` 直接使用 `ChiaKeyCore` 的 C++ facade，說明見 [LinuxImplementation.md](LinuxImplementation.md)。
 
 `iOS-Keyboard` 目前只保留平台位置；實際 iOS app / keyboard extension 可放在
 獨立 repo。iOS repo 應只透過 `ChiaKeyCore` 接主 repo，不直接把 host code

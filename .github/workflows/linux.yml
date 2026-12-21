@@ -1,0 +1,77 @@
+name: Linux (IBus)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'ChiaKey-Source/Loaders/Linux-IBus/**'
+      - 'ChiaKey-Source/Frameworks/**'
+      - 'ChiaKey-Source/ModulePackages/OVIMMandarin/**'
+      - 'ChiaKey-Source/ModulePackages/OVIMGeneric/**'
+      - 'Packaging/LexiconV2/**'
+      - '.github/workflows/linux.yml'
+  pull_request:
+    paths:
+      - 'ChiaKey-Source/Loaders/Linux-IBus/**'
+      - 'ChiaKey-Source/Frameworks/**'
+      - 'ChiaKey-Source/ModulePackages/OVIMMandarin/**'
+      - 'ChiaKey-Source/ModulePackages/OVIMGeneric/**'
+      - 'Packaging/LexiconV2/**'
+      - '.github/workflows/linux.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  deb:
+    runs-on: ubuntu-24.04
+    env:
+      BUILD: ${{ github.workspace }}/build-linux
+      HOST: ChiaKey-Source/Loaders/Linux-IBus
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build and test dependencies
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends \
+            cmake ninja-build pkg-config dpkg-dev \
+            libibus-1.0-dev libssl-dev libcurl4-openssl-dev \
+            ibus dbus python3-gi gir1.2-ibus-1.0
+
+      # the same pinned V2 package the macOS and Windows apps ship
+      - name: Fetch the lexicon
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: Scripts/fetch-lexicon-v2.sh "$RUNNER_TEMP/lexicon"
+
+      - name: Build
+        run: |
+          cmake -S "$HOST" -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCHIAKEY_LEXICON_DIR="$RUNNER_TEMP/lexicon"
+          cmake --build "$BUILD"
+
+      - name: Session tests
+        run: |
+          mkdir -p "$RUNNER_TEMP/fixture" "$RUNNER_TEMP/data-fixture" "$RUNNER_TEMP/data-real"
+          "$BUILD/chiakey_make_fixture_lexicon" "$RUNNER_TEMP/fixture"
+          "$BUILD/chiakey_session_tests" "$RUNNER_TEMP/fixture/lexicon.db" "$RUNNER_TEMP/data-fixture" fixture
+          "$BUILD/chiakey_session_tests" "$RUNNER_TEMP/lexicon/lexicon.db" "$RUNNER_TEMP/data-real"
+
+      - name: IBus end-to-end test (build tree)
+        run: $HOST/Tests/run-ibus-e2e.sh "$BUILD" "$RUNNER_TEMP/lexicon"
+
+      - name: Package
+        working-directory: ${{ env.BUILD }}
+        run: cpack
+
+      - name: IBus end-to-end test (installed package)
+        run: |
+          sudo apt-get install -y -q "$BUILD"/ibus-chiakey_*.deb
+          $HOST/Tests/run-ibus-e2e.sh --installed
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ibus-chiakey-deb
+          path: ${{ env.BUILD }}/ibus-chiakey_*.deb
+          if-no-files-found: error

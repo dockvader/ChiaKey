@@ -127,5 +127,12 @@ jobs:
 
           SHA-256：\`${sha}\`
           NOTES
-          gh release create "$TAG" "$deb" --repo "$GITHUB_REPOSITORY" \
-            --title "千秋輸入法 Linux（IBus）${version}" --notes-file notes.md --verify-tag
+          title="千秋輸入法 Linux（IBus）${version}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            # made by hand on GitHub along with its tag: fill it in
+            gh release upload "$TAG" "$deb" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "$title" --notes-file notes.md
+          else
+            gh release create "$TAG" "$deb" --repo "$GITHUB_REPOSITORY" \
+              --title "$title" --notes-file notes.md --verify-tag
+          fi

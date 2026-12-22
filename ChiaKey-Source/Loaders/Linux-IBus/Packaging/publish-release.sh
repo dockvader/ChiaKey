@@ -90,12 +90,19 @@ sums="$(for f in "${packages[@]}"; do
   printf -- '- `%s`：`%s`\n' "${f##*/}" "$(sha256sum "$f" | cut -d' ' -f1)"
 done | sort)"
 
+# what changed in this version, from Packaging/changes/<version>.md when there is one
+changes_file="$HOST/Packaging/changes/$version.md"
+changes=""
+if [ -f "$changes_file" ]; then
+  changes="## 這版更新"$'\n\n'"$(cat "$changes_file")"$'\n\n'
+fi
+
 cat > "$DIST/notes.md" <<NOTES
 千秋輸入法的 Linux 版：IBus 輸入法引擎，給 Ubuntu、Fedora 等使用 IBus 的桌面。內附詞庫 ${lexicon}。
 
 這是以[千秋輸入法](https://github.com/chiakich/ChiaKey)原始碼建置的非官方 Linux 版，不是原作者發布的版本。
 
-## 安裝
+${changes}## 安裝
 
 下載符合你的發行版與版本的套件（\`cat /etc/os-release\` 可查），各版本不能互換：
 
@@ -113,7 +120,7 @@ ${listing}
 - **密碼與 PIN 欄位會自動跳過輸入法**，按鍵直接交給程式，不顯示注音也不學習。這要靠程式告知「這是密碼欄位」；少數沒告知的程式裡，打密碼前請先按 Shift 切到英文。
 - **只支援 IBus。** Ubuntu、Fedora 的 GNOME 預設就是 IBus；改用 Fcitx 5 的桌面（常見於 KDE）不適用。
 - **少數程式可能打不出中文。** 自帶 Qt 而沒附 IBus 外掛的程式（例如用 pip 安裝的 PyQt5 程式）不會把按鍵交給任何輸入法，這不是千秋的問題。
-- **Ubuntu 22.04：輸入法選單可能沒有「暫停學習」「聯想詞」。** 打字不受影響；這兩個設定可以直接改設定檔。
+- **Ubuntu 22.04：輸入法選單可能沒有中英切換、「暫停學習」「聯想詞」等項目，右上角圖示停在「千」。** 打字不受影響，單按 Shift 一樣能切中英；其他設定可以直接編輯 \`~/.config/chiakey/chiakey.conf\`，改完切到別的視窗再切回來就會生效。
 - **套件約 120–145 MB**，大部分是內附的詞庫。
 
 ## 設定與資料

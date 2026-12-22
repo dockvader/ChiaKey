@@ -54,6 +54,8 @@ jobs:
   # one package per distribution release: each depends on its own library versions
   deb:
     needs: lexicon
+    # a stuck mirror fails the job instead of holding the run for hours
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -67,8 +69,8 @@ jobs:
           path: lexicon
       - name: Install build and test dependencies
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -y -q --no-install-recommends \
+          sudo apt-get -o Acquire::Retries=3 update -q
+          sudo apt-get -o Acquire::Retries=3 install -y -q --no-install-recommends \
             cmake ninja-build pkg-config dpkg-dev libgtest-dev \
             libibus-1.0-dev libglib2.0-dev libssl-dev libcurl4-openssl-dev \
             ibus dbus python3-gi gir1.2-ibus-1.0
@@ -82,6 +84,7 @@ jobs:
 
   rpm:
     needs: lexicon
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -90,13 +93,21 @@ jobs:
     container: fedora:${{ matrix.fedora }}
     steps:
       # before checkout: the container starts with almost nothing
+      # a mirror that stalls is dropped, and a stuck install is stopped and tried again
       - name: Install build and test dependencies
+        timeout-minutes: 20
         run: |
-          dnf install -y --setopt=install_weak_deps=False \
-            git tar gzip findutils which \
-            cmake ninja-build gcc-c++ pkgconf-pkg-config rpm-build gtest-devel \
-            ibus-devel glib2-devel openssl-devel libcurl-devel \
-            ibus dbus-daemon python3-gobject
+          for attempt in 1 2 3; do
+            timeout 360 dnf install -y --setopt=install_weak_deps=False \
+              --setopt=timeout=60 --setopt=minrate=10k --setopt=retries=5 \
+              git tar gzip findutils which \
+              cmake ninja-build gcc-c++ pkgconf-pkg-config rpm-build gtest-devel \
+              ibus-devel glib2-devel openssl-devel libcurl-devel \
+              ibus dbus-daemon python3-gobject && exit 0
+            echo "dnf install failed (attempt $attempt), retrying"
+            dnf clean metadata
+          done
+          exit 1
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:

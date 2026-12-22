@@ -33,7 +33,7 @@
   這要靠程式告知「這是密碼欄位」；少數沒告知的程式裡，打密碼前請先按 Shift 切到英文。
 - **只支援 IBus。** Ubuntu、Fedora 的 GNOME 預設就是 IBus；改用 Fcitx 5 的桌面（常見於 KDE）不適用。
 - **少數程式可能打不出中文。** 自帶 Qt 而沒附 IBus 外掛的程式（例如用 pip 安裝的 PyQt5 程式）不會把按鍵交給任何輸入法。
-- **Ubuntu 22.04：輸入法選單可能沒有「暫停學習」「聯想詞」。** 打字不受影響；這兩個設定可以直接改設定檔。
+- **Ubuntu 22.04：輸入法選單可能沒有中英切換、「暫停學習」「聯想詞」等項目，右上角圖示停在「千」。** 打字不受影響，單按 Shift 一樣能切中英；其他設定可以直接編輯 `~/.config/chiakey/chiakey.conf`，改完切到別的視窗再切回來就會生效。
 - **移除：** `sudo apt remove ibus-chiakey` 或 `sudo dnf remove ibus-chiakey`，然後登出再登入。
   設定與學習記錄不會一起刪掉；要清除就刪 `~/.config/chiakey` 和 `~/.local/share/chiakey`。
 - 這是以千秋輸入法原始碼建置的非官方 Linux 版，不是原作者發布的版本。

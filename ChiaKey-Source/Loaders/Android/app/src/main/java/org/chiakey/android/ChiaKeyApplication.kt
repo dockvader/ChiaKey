@@ -1,6 +1,7 @@
 package org.chiakey.android
 
 import android.app.Application
+import com.google.android.material.color.DynamicColors
 import org.chiakey.android.core.ChiaKeyNative
 import org.chiakey.android.core.LexiconManager
 import org.chiakey.android.core.PreferencesManager
@@ -17,6 +18,7 @@ class ChiaKeyApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        DynamicColors.applyToActivitiesIfAvailable(this)
         prefs = PreferencesManager(this)
         lexiconManager = LexiconManager(this)
         initializeEngineIfAvailable()

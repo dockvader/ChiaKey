@@ -92,9 +92,17 @@ object ChiaKeyNative {
         return nativeQueryAssociatedPhrases(text, limit).toList()
     }
 
-    fun queryFastZhuyin(zhuyin: String, limit: Int = 36): FastZhuyinResult? {
+    fun queryFastZhuyin(
+        zhuyin: String,
+        prevText: String = "",
+        limit: Int = 36
+    ): FastZhuyinResult? {
         if (!loaded || zhuyin.isEmpty() || limit <= 0) return null
-        return nativeQueryFastZhuyin(zhuyin, limit)
+        return nativeQueryFastZhuyin(zhuyin, prevText, limit)
+    }
+
+    fun recordUserSelection(text: String) {
+        if (loaded && text.isNotEmpty()) nativeRecordUserSelection(text)
     }
 
     fun lexiconVersion(): String = if (loaded) nativeLexiconVersion() else ""
@@ -135,7 +143,12 @@ object ChiaKeyNative {
     private external fun nativeSnapshot(): EngineState?
     private external fun nativeAcknowledgeCommit()
     private external fun nativeQueryAssociatedPhrases(text: String, limit: Int): Array<String>
-    private external fun nativeQueryFastZhuyin(zhuyin: String, limit: Int): FastZhuyinResult?
+    private external fun nativeQueryFastZhuyin(
+        zhuyin: String,
+        prevText: String,
+        limit: Int
+    ): FastZhuyinResult?
+    private external fun nativeRecordUserSelection(text: String)
     private external fun nativeLexiconVersion(): String
     private external fun nativeSaveLearning(): Boolean
 }

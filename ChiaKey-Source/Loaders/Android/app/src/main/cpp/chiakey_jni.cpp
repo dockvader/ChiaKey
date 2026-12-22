@@ -12,6 +12,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "AndroidBigramLookup.h"
 #include "ChiaKeyCore/ChiaKeyCore.h"
 #include "FastZhuyinIndex.h"
 #include "OVBase.h"
@@ -147,11 +148,21 @@ struct BridgeState {
   sqlite3* associatedDb = nullptr;
   sqlite3_stmt* associatedStmt = nullptr;
   ChiaKeyAndroid::FastZhuyinIndex fastIndex;
+  ChiaKeyAndroid::AndroidBigramLookup bigramLookup;
   std::string pendingCommit;
   bool associatedEnabled = true;
 
+  struct BigramAdapter : public ChiaKeyAndroid::BigramScoreSource {
+    const ChiaKeyAndroid::AndroidBigramLookup* store = nullptr;
+    bool findScore(const std::string& prevText, const std::string& currReading,
+                   const std::string& currText, double* outScore) const override {
+      return store && store->findScore(prevText, currReading, currText, outScore);
+    }
+  };
+
   void closeAssociatedDbLocked() {
     fastIndex.clear();
+    bigramLookup.closeAndClear();
     if (associatedStmt) {
       sqlite3_finalize(associatedStmt);
       associatedStmt = nullptr;
@@ -188,6 +199,22 @@ struct BridgeState {
     } else {
       __android_log_print(ANDROID_LOG_WARN, kLogTag,
                           "FastZhuyinIndex failed to load unigrams from %s", lexiconDbPath.c_str());
+    }
+    // Open sibling bigrams.ckb for real ChiaKey context ranking and next-word predictions.
+    const size_t slash = lexiconDbPath.find_last_of('/');
+    if (slash != std::string::npos) {
+      const std::string bigramsPath = lexiconDbPath.substr(0, slash + 1) + "bigrams.ckb";
+      std::string err;
+      if (bigramLookup.openAndIndex(bigramsPath, &err)) {
+        __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                            "AndroidBigramLookup opened %s (%zu entries, %zu rows)",
+                            bigramsPath.c_str(), bigramLookup.entryCount(),
+                            bigramLookup.rowCount());
+      } else {
+        __android_log_print(ANDROID_LOG_WARN, kLogTag,
+                            "AndroidBigramLookup failed for %s: %s",
+                            bigramsPath.c_str(), err.c_str());
+      }
     }
   }
 
@@ -550,38 +577,65 @@ Java_org_chiakey_android_core_ChiaKeyNative_nativeQueryAssociatedPhrases(
   BridgeState& state = GetState();
   std::lock_guard<std::mutex> lock(state.mutex);
   std::vector<std::string> results;
-  if (!state.associatedEnabled || !state.associatedStmt || limit <= 0) {
+  if (!state.associatedEnabled || limit <= 0) {
     return MakeStringArray(env, results);
   }
 
+  const size_t maxItems = static_cast<size_t>(limit);
   const std::string text = JStringToUtf8(env, jText);
   const std::string headChar = LastCodePoint(text);
-  if (headChar.empty()) return MakeStringArray(env, results);
+  if (text.empty()) return MakeStringArray(env, results);
 
-  sqlite3_reset(state.associatedStmt);
-  sqlite3_clear_bindings(state.associatedStmt);
-  sqlite3_bind_text(state.associatedStmt, 1, headChar.c_str(),
-                    static_cast<int>(headChar.size()), SQLITE_TRANSIENT);
-  if (sqlite3_step(state.associatedStmt) == SQLITE_ROW) {
-    const unsigned char* col = sqlite3_column_text(state.associatedStmt, 0);
-    if (col) {
-      results = SplitCsv(reinterpret_cast<const char*>(col), static_cast<size_t>(limit));
+  std::unordered_set<std::string> seen;
+  auto pushUnique = [&](const std::string& item) {
+    if (item.empty() || results.size() >= maxItems) return;
+    if (seen.insert(item).second) results.push_back(item);
+  };
+
+  // 1. Primary: real ChiaKey bigrams.ckb next-word predictions for the exact word just typed.
+  if (state.bigramLookup.isOpen()) {
+    const auto exactNext = state.bigramLookup.topNextWords(text, maxItems);
+    for (const auto& w : exactNext) pushUnique(w.text);
+
+    // If multi-char phrase had few outgoing rows, also check the trailing character.
+    if (results.size() < maxItems / 2 && !headChar.empty() && headChar != text) {
+      const auto charNext = state.bigramLookup.topNextWords(headChar, maxItems);
+      for (const auto& w : charNext) pushUnique(w.text);
     }
   }
-  sqlite3_reset(state.associatedStmt);
+
+  // 2. Supplement/fallback: ChiaKey's curated associated_phrases table by trailing character.
+  if (state.associatedStmt && !headChar.empty() && results.size() < maxItems) {
+    sqlite3_reset(state.associatedStmt);
+    sqlite3_clear_bindings(state.associatedStmt);
+    sqlite3_bind_text(state.associatedStmt, 1, headChar.c_str(),
+                      static_cast<int>(headChar.size()), SQLITE_TRANSIENT);
+    if (sqlite3_step(state.associatedStmt) == SQLITE_ROW) {
+      const unsigned char* col = sqlite3_column_text(state.associatedStmt, 0);
+      if (col) {
+        const auto csv = SplitCsv(reinterpret_cast<const char*>(col), maxItems);
+        for (const auto& item : csv) pushUnique(item);
+      }
+    }
+    sqlite3_reset(state.associatedStmt);
+  }
   return MakeStringArray(env, results);
 }
 
 JNIEXPORT jobject JNICALL
 Java_org_chiakey_android_core_ChiaKeyNative_nativeQueryFastZhuyin(
-    JNIEnv* env, jobject /*thiz*/, jstring jZhuyin, jint limit) {
+    JNIEnv* env, jobject /*thiz*/, jstring jZhuyin, jstring jPrevText, jint limit) {
   BridgeState& state = GetState();
   std::lock_guard<std::mutex> lock(state.mutex);
   if (limit <= 0 || state.fastIndex.entryCount() == 0) return nullptr;
 
   const std::string zhuyin = JStringToUtf8(env, jZhuyin);
+  const std::string prevText = JStringToUtf8(env, jPrevText);
+  BridgeState::BigramAdapter adapter;
+  adapter.store = state.bigramLookup.isOpen() ? &state.bigramLookup : nullptr;
   const ChiaKeyAndroid::FastQueryResult res =
-      state.fastIndex.query(zhuyin, static_cast<size_t>(limit));
+      state.fastIndex.query(zhuyin, static_cast<size_t>(limit), prevText,
+                            adapter.store ? &adapter : nullptr);
 
   jclass cls = env->FindClass("org/chiakey/android/core/FastZhuyinResult");
   if (!cls) return nullptr;
@@ -618,6 +672,14 @@ Java_org_chiakey_android_core_ChiaKeyNative_nativeQueryFastZhuyin(
   env->DeleteLocalRef(jBest);
   env->DeleteLocalRef(cls);
   return out;
+}
+
+JNIEXPORT void JNICALL
+Java_org_chiakey_android_core_ChiaKeyNative_nativeRecordUserSelection(
+    JNIEnv* env, jobject /*thiz*/, jstring jText) {
+  BridgeState& state = GetState();
+  std::lock_guard<std::mutex> lock(state.mutex);
+  state.fastIndex.recordUserSelection(JStringToUtf8(env, jText));
 }
 
 JNIEXPORT jstring JNICALL

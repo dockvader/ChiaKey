@@ -13,6 +13,8 @@ import android.view.inputmethod.EditorInfo
 import android.widget.HorizontalScrollView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import org.chiakey.android.ChiaKeyApplication
 import org.chiakey.android.R
 import org.chiakey.android.SettingsActivity
@@ -21,31 +23,35 @@ import org.chiakey.android.core.ChiaKeyNative
 import org.chiakey.android.core.EngineState
 
 /**
- * Android InputMethodService implementing a Gboard-style Zhuyin / English / Symbols keyboard
- * backed by ChiaKeyCore and ChiaKey's lexicon & associated phrases.
- *
- * In default mobile fast-Zhuyin (快拼) mode, candidates update live on every Bopomofo keystroke
- * without requiring tone marks; a Zhuyin preview pill sits right above the candidate/association
- * strip. Users can switch to classic tone-required ChiaKeyCore mode in Settings.
+ * Android InputMethodService implementing a Gboard Taiwan Zhuyin / English / Symbols / Emoji
+ * keyboard backed by ChiaKeyCore, FastZhuyinIndex (beam Viterbi DP + bigrams.ckb), and
+ * context-aware next-word predictions (bigrams.ckb + associated_phrases).
  */
 class ChiaKeyInputMethodService : InputMethodService() {
 
     private lateinit var app: ChiaKeyApplication
+    private lateinit var rootView: View
     private lateinit var zhuyinPreviewScroll: HorizontalScrollView
     private lateinit var zhuyinPreviewText: TextView
     private lateinit var candidateStrip: CandidateStripView
     private lateinit var keyboardView: KeyboardView
     private lateinit var candidateGrid: CandidateGridView
+    private lateinit var emojiPanel: EmojiPanelView
 
     private var mode: KeyboardMode = KeyboardMode.ZHUYIN
     private var lastAlphaMode: KeyboardMode = KeyboardMode.ZHUYIN
     private var lastShiftTapTime: Long = 0L
+    private var lastEnglishSpaceTapTime: Long = 0L
     private var currentPasswordField: Boolean = false
     private var currentIncognito: Boolean = false
 
     private var showingAssociations: Boolean = false
     private var displayedCandidates: List<String> = emptyList()
     private var isGridExpanded: Boolean = false
+    private var isEmojiOpen: Boolean = false
+
+    // Tracks the last committed Chinese word for bigrams.ckb context ranking.
+    private var lastCommittedContext: String = ""
 
     // Fast-Zhuyin (快拼) composing state
     private val fastZhuyinBuffer = StringBuilder()
@@ -56,6 +62,9 @@ class ChiaKeyInputMethodService : InputMethodService() {
     private val isFastZhuyinActive: Boolean
         get() = app.prefs.fastZhuyinEnabled && !currentPasswordField && ChiaKeyNative.isReady()
 
+    private val shouldLearn: Boolean
+        get() = app.prefs.learningEnabled && !currentPasswordField && !currentIncognito
+
     override fun onCreate() {
         super.onCreate()
         app = application as ChiaKeyApplication
@@ -65,19 +74,28 @@ class ChiaKeyInputMethodService : InputMethodService() {
 
     override fun onCreateInputView(): View {
         val root = layoutInflater.inflate(R.layout.keyboard_root, null)
+        rootView = root
         zhuyinPreviewScroll = root.findViewById(R.id.zhuyin_preview_scroll)
         zhuyinPreviewText = root.findViewById(R.id.txt_zhuyin_preview)
         candidateStrip = root.findViewById(R.id.candidate_strip)
         keyboardView = root.findViewById(R.id.keyboard_view)
         candidateGrid = root.findViewById(R.id.candidate_grid)
+        emojiPanel = root.findViewById(R.id.emoji_panel)
+
+        // Ensure bottom keyboard keys never sit behind Android's gesture navigation bar.
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, insets ->
+            val navBarBottom = insets.getInsets(WindowInsetsCompat.Type.navigationBars()).bottom
+            v.setPadding(v.paddingLeft, v.paddingTop, v.paddingRight, navBarBottom)
+            insets
+        }
 
         zhuyinPreviewText.setOnClickListener {
-            // Tapping the Zhuyin preview commits the raw Bopomofo text as-is.
             if (fastZhuyinBuffer.isNotEmpty()) {
                 val raw = fastZhuyinBuffer.toString()
                 clearFastZhuyin()
                 currentInputConnection?.commitText(raw, 1)
                 currentInputConnection?.finishComposingText()
+                lastCommittedContext = ""
                 clearAssociations()
             }
         }
@@ -88,6 +106,7 @@ class ChiaKeyInputMethodService : InputMethodService() {
             }
 
             override fun onToggleExpand() {
+                setEmojiOpen(false)
                 setGridExpanded(!isGridExpanded)
             }
 
@@ -105,10 +124,24 @@ class ChiaKeyInputMethodService : InputMethodService() {
             override fun onToggleLanguage() {
                 toggleZhuyinEnglish()
             }
+
+            override fun onToggleEmoji() {
+                commitPendingComposition()
+                setGridExpanded(false)
+                setEmojiOpen(!isEmojiOpen)
+            }
         }
 
         candidateGrid.onCandidateSelected = { index, text ->
             handleCandidateTap(index, text)
+        }
+
+        emojiPanel.onItemSelected = { item ->
+            currentInputConnection?.commitText(item, 1)
+            lastCommittedContext = ""
+        }
+        emojiPanel.onClose = {
+            setEmojiOpen(false)
         }
 
         keyboardView.listener = object : KeyboardView.Listener {
@@ -143,19 +176,25 @@ class ChiaKeyInputMethodService : InputMethodService() {
         ChiaKeyNative.setConfig(
             keyboardLayout = "Standard",
             associatedEnabled = app.prefs.associatedPhrasesEnabled && !currentPasswordField,
-            learningPaused = !app.prefs.learningEnabled || currentPasswordField || currentIncognito
+            learningPaused = !shouldLearn
         )
         ChiaKeyNative.reset()
         clearFastZhuyin()
+        lastCommittedContext = ""
         showingAssociations = false
         displayedCandidates = emptyList()
+        setEmojiOpen(false)
         setGridExpanded(false)
 
         if (currentPasswordField || isLatinOnlyInputType(info)) {
             mode = KeyboardMode.ENGLISH_LOWER
             lastAlphaMode = KeyboardMode.ENGLISH_LOWER
         } else {
-            mode = if (app.prefs.lastUsedChinese) KeyboardMode.ZHUYIN else KeyboardMode.ENGLISH_LOWER
+            mode = if (app.prefs.lastUsedChinese) {
+                KeyboardMode.ZHUYIN
+            } else {
+                resolveEnglishStartMode()
+            }
             lastAlphaMode = mode
         }
 
@@ -199,7 +238,7 @@ class ChiaKeyInputMethodService : InputMethodService() {
     private fun toggleZhuyinEnglish() {
         commitPendingComposition()
         mode = if (lastAlphaMode == KeyboardMode.ZHUYIN) {
-            KeyboardMode.ENGLISH_LOWER
+            resolveEnglishStartMode()
         } else {
             KeyboardMode.ZHUYIN
         }
@@ -207,6 +246,7 @@ class ChiaKeyInputMethodService : InputMethodService() {
         if (!currentPasswordField) {
             app.prefs.lastUsedChinese = (mode == KeyboardMode.ZHUYIN)
         }
+        setEmojiOpen(false)
         setGridExpanded(false)
         clearAssociations()
         refreshKeyboardLayout()
@@ -225,6 +265,7 @@ class ChiaKeyInputMethodService : InputMethodService() {
             }
             commitPendingComposition()
             ic.commitText(spec.longPressOutput, 1)
+            lastCommittedContext = ""
             clearAssociations()
             return
         }
@@ -235,6 +276,7 @@ class ChiaKeyInputMethodService : InputMethodService() {
             KeyType.PUNCT_COMMA, KeyType.PUNCT_PERIOD -> {
                 commitPendingComposition()
                 ic.commitText(spec.output, 1)
+                lastCommittedContext = ""
                 clearAssociations()
             }
             KeyType.SPACE -> handleSpaceKey()
@@ -245,16 +287,19 @@ class ChiaKeyInputMethodService : InputMethodService() {
             KeyType.SWITCH_SYMBOLS -> {
                 commitPendingComposition()
                 mode = KeyboardMode.SYMBOLS_1
+                setEmojiOpen(false)
                 setGridExpanded(false)
                 refreshKeyboardLayout()
             }
             KeyType.SWITCH_SYMBOLS_2 -> {
                 mode = KeyboardMode.SYMBOLS_2
+                setEmojiOpen(false)
                 setGridExpanded(false)
                 refreshKeyboardLayout()
             }
             KeyType.SWITCH_ALPHA -> {
                 mode = lastAlphaMode
+                setEmojiOpen(false)
                 setGridExpanded(false)
                 refreshKeyboardLayout()
             }
@@ -270,13 +315,9 @@ class ChiaKeyInputMethodService : InputMethodService() {
         if (isFastZhuyinActive) {
             clearAssociations()
             if (BopomofoKeyMap.isTone(symbol)) {
-                if (fastZhuyinBuffer.isEmpty()) {
-                    // Nothing composing yet: ignore orphan tone mark (or pass through on classic mode)
-                    return
-                }
+                if (fastZhuyinBuffer.isEmpty()) return
                 val lastChar = fastZhuyinBuffer.last().toString()
                 if (BopomofoKeyMap.isTone(lastChar)) {
-                    // Replace previous tone mark on the last syllable (Gboard habit)
                     fastZhuyinBuffer.setCharAt(fastZhuyinBuffer.length - 1, symbol[0])
                 } else {
                     fastZhuyinBuffer.append(symbol)
@@ -288,7 +329,6 @@ class ChiaKeyInputMethodService : InputMethodService() {
             return
         }
 
-        // Classic strict ChiaKeyCore mode
         val ascii = BopomofoKeyMap.asciiFor(symbol) ?: return
         clearAssociations()
         ChiaKeyNative.handleAsciiKey(ascii, shift = false)
@@ -307,7 +347,11 @@ class ChiaKeyInputMethodService : InputMethodService() {
             return
         }
 
-        val result = ChiaKeyNative.queryFastZhuyin(raw, limit = 36)
+        val result = ChiaKeyNative.queryFastZhuyin(
+            zhuyin = raw,
+            prevText = lastCommittedContext,
+            limit = 36
+        )
         if (result == null) {
             fastSyllableTexts = listOf(raw)
             fastConsumedCounts = IntArray(0)
@@ -354,6 +398,7 @@ class ChiaKeyInputMethodService : InputMethodService() {
     private fun handleCharKey(text: String) {
         commitPendingComposition()
         currentInputConnection?.commitText(text, 1)
+        lastCommittedContext = ""
         clearAssociations()
         if (mode == KeyboardMode.ENGLISH_SHIFT) {
             mode = KeyboardMode.ENGLISH_LOWER
@@ -364,7 +409,6 @@ class ChiaKeyInputMethodService : InputMethodService() {
 
     private fun handleSpaceKey() {
         if (mode == KeyboardMode.ZHUYIN && isFastZhuyinActive && fastZhuyinBuffer.isNotEmpty()) {
-            // In mobile fast-Zhuyin, Space commits the top candidate (just like Gboard).
             if (displayedCandidates.isNotEmpty() && !showingAssociations) {
                 handleFastCandidateTap(0, displayedCandidates[0])
             } else {
@@ -377,8 +421,31 @@ class ChiaKeyInputMethodService : InputMethodService() {
             syncEngineState()
             return
         }
+
+        val ic = currentInputConnection ?: return
+        // Gboard English shortcut: double-tap Space inserts ". " and auto-capitalizes next letter.
+        if (mode == KeyboardMode.ENGLISH_LOWER || mode == KeyboardMode.ENGLISH_SHIFT) {
+            val now = System.currentTimeMillis()
+            if (now - lastEnglishSpaceTapTime < DOUBLE_TAP_MS) {
+                val before = ic.getTextBeforeCursor(2, 0)?.toString() ?: ""
+                if (before.endsWith(" ") && before.length >= 2 && before[before.length - 2].isLetterOrDigit()) {
+                    ic.deleteSurroundingText(1, 0)
+                    ic.commitText(". ", 1)
+                    lastEnglishSpaceTapTime = 0L
+                    if (!currentPasswordField) {
+                        mode = KeyboardMode.ENGLISH_SHIFT
+                        lastAlphaMode = mode
+                        refreshKeyboardLayout()
+                    }
+                    return
+                }
+            }
+            lastEnglishSpaceTapTime = now
+        }
+
         commitPendingComposition()
-        currentInputConnection?.commitText(" ", 1)
+        ic.commitText(" ", 1)
+        lastCommittedContext = ""
         clearAssociations()
     }
 
@@ -396,6 +463,7 @@ class ChiaKeyInputMethodService : InputMethodService() {
             return
         }
         clearAssociations()
+        lastCommittedContext = ""
         val ic = currentInputConnection ?: return
         val selected = ic.getSelectedText(0)
         if (!selected.isNullOrEmpty()) {
@@ -416,6 +484,7 @@ class ChiaKeyInputMethodService : InputMethodService() {
             return
         }
         clearAssociations()
+        lastCommittedContext = ""
         val ic = currentInputConnection ?: return
         val info = currentInputEditorInfo
         val actionId = if (info != null) info.imeOptions and EditorInfo.IME_MASK_ACTION else EditorInfo.IME_ACTION_NONE
@@ -449,6 +518,8 @@ class ChiaKeyInputMethodService : InputMethodService() {
         val ic = currentInputConnection ?: return
         if (showingAssociations) {
             ic.commitText(text, 1)
+            lastCommittedContext = text
+            if (shouldLearn) ChiaKeyNative.recordUserSelection(text)
             setGridExpanded(false)
             showAssociationsFor(text)
             return
@@ -461,6 +532,7 @@ class ChiaKeyInputMethodService : InputMethodService() {
             setGridExpanded(false)
             syncEngineState()
             if (!ChiaKeyNative.isComposing() && text.isNotEmpty()) {
+                lastCommittedContext = text
                 showAssociationsFor(text)
             }
         }
@@ -475,6 +547,8 @@ class ChiaKeyInputMethodService : InputMethodService() {
         }
 
         ic.commitText(text, 1)
+        lastCommittedContext = text
+        if (shouldLearn) ChiaKeyNative.recordUserSelection(text)
         setGridExpanded(false)
 
         if (consumed >= fastSyllableTexts.size || fastSyllableTexts.isEmpty()) {
@@ -495,10 +569,10 @@ class ChiaKeyInputMethodService : InputMethodService() {
 
         if (state.committedText.isNotEmpty()) {
             ic.commitText(state.committedText, 1)
+            lastCommittedContext = state.committedText
             ChiaKeyNative.acknowledgeCommit()
         }
 
-        // Show reading Zhuyin in the preview strip slightly above candidates in classic mode too.
         updateZhuyinPreviewBar(state.readingText)
 
         if (state.preedit.isNotEmpty()) {
@@ -615,7 +689,22 @@ class ChiaKeyInputMethodService : InputMethodService() {
             keyboardView.visibility = View.INVISIBLE
         } else {
             candidateGrid.visibility = View.GONE
-            keyboardView.visibility = View.VISIBLE
+            if (!isEmojiOpen) keyboardView.visibility = View.VISIBLE
+        }
+    }
+
+    private fun setEmojiOpen(open: Boolean) {
+        isEmojiOpen = open
+        if (!::emojiPanel.isInitialized) return
+        if (open) {
+            emojiPanel.layoutParams = emojiPanel.layoutParams.apply {
+                height = keyboardView.height.coerceAtLeast((220 * resources.displayMetrics.density).toInt())
+            }
+            emojiPanel.visibility = View.VISIBLE
+            keyboardView.visibility = View.INVISIBLE
+        } else {
+            emojiPanel.visibility = View.GONE
+            if (!isGridExpanded) keyboardView.visibility = View.VISIBLE
         }
     }
 
@@ -629,6 +718,7 @@ class ChiaKeyInputMethodService : InputMethodService() {
             clearFastZhuyin()
             currentInputConnection?.commitText(textToCommit, 1)
             currentInputConnection?.finishComposingText()
+            lastCommittedContext = textToCommit
             displayedCandidates = emptyList()
             return
         }
@@ -636,9 +726,22 @@ class ChiaKeyInputMethodService : InputMethodService() {
         val committed = ChiaKeyNative.commitComposition()
         if (committed.isNotEmpty()) {
             currentInputConnection?.commitText(committed, 1)
+            lastCommittedContext = committed
         }
         currentInputConnection?.finishComposingText()
         updateZhuyinPreviewBar("")
+    }
+
+    private fun resolveEnglishStartMode(): KeyboardMode {
+        if (currentPasswordField) return KeyboardMode.ENGLISH_LOWER
+        val before = currentInputConnection?.getTextBeforeCursor(4, 0)?.toString() ?: ""
+        return if (before.isEmpty() || before.endsWith("\n") ||
+            before.endsWith(". ") || before.endsWith("! ") || before.endsWith("? ")
+        ) {
+            KeyboardMode.ENGLISH_SHIFT
+        } else {
+            KeyboardMode.ENGLISH_LOWER
+        }
     }
 
     private fun moveCursorBy(deltaSteps: Int) {

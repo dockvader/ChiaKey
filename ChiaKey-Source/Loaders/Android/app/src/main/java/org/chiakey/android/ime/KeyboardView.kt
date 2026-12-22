@@ -71,6 +71,9 @@ class KeyboardView @JvmOverloads constructor(
     private var spaceAccumulatedSteps: Int = 0
     private var spaceSwiped: Boolean = false
 
+    private var backspacePointerId: Int = -1
+    private var backspaceStartX: Float = 0f
+    private var backspaceSwipeSteps: Int = 0
     private var backspaceActive = false
     private val backspaceRepeatRunnable = object : Runnable {
         override fun run() {
@@ -82,6 +85,12 @@ class KeyboardView @JvmOverloads constructor(
     }
 
     private val longPressRunnables = mutableMapOf<Int, Runnable>()
+
+    private val iconBackspace by lazy { ContextCompat.getDrawable(context, R.drawable.ic_backspace)?.mutate() }
+    private val iconGlobe by lazy { ContextCompat.getDrawable(context, R.drawable.ic_globe)?.mutate() }
+    private val iconShift by lazy { ContextCompat.getDrawable(context, R.drawable.ic_shift)?.mutate() }
+    private val iconShiftFilled by lazy { ContextCompat.getDrawable(context, R.drawable.ic_shift_filled)?.mutate() }
+    private val iconEnter by lazy { ContextCompat.getDrawable(context, R.drawable.ic_enter)?.mutate() }
 
     private val keyBgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val keyShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -230,23 +239,30 @@ class KeyboardView @JvmOverloads constructor(
                     }
                 }
                 KeyType.ENTER -> {
-                    textPaint.color = colorAccentKeyText
-                    textPaint.textSize = if (enterLabel.length > 1) 14f * dp else 20f * dp
-                    textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-                    val fm = textPaint.fontMetrics
-                    canvas.drawText(enterLabel, cx, cy - (fm.ascent + fm.descent) * 0.5f, textPaint)
-                    textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                    if (enterLabel.length > 1) {
+                        textPaint.color = colorAccentKeyText
+                        textPaint.textSize = 13.5f * dp
+                        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+                        val fm = textPaint.fontMetrics
+                        canvas.drawText(enterLabel, cx, cy - (fm.ascent + fm.descent) * 0.5f, textPaint)
+                        textPaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
+                    } else {
+                        drawCenteredIcon(canvas, iconEnter, cx, cy, 22f * dp, colorAccentKeyText)
+                    }
+                }
+                KeyType.BACKSPACE -> {
+                    drawCenteredIcon(canvas, iconBackspace, cx, cy, 21f * dp, colorFuncKeyText)
+                }
+                KeyType.GLOBE -> {
+                    drawCenteredIcon(canvas, iconGlobe, cx, cy, 20f * dp, colorFuncKeyText)
                 }
                 KeyType.SHIFT -> {
-                    val label = when (shiftState) {
-                        KeyboardMode.ENGLISH_CAPS -> "⇪"
-                        KeyboardMode.ENGLISH_SHIFT -> "⬆"
-                        else -> "⇧"
+                    val icon = when (shiftState) {
+                        KeyboardMode.ENGLISH_SHIFT, KeyboardMode.ENGLISH_CAPS -> iconShiftFilled
+                        else -> iconShift
                     }
-                    textPaint.color = if (shiftState == KeyboardMode.ENGLISH_CAPS) colorAccentKeyBg else colorFuncKeyText
-                    textPaint.textSize = 20f * dp
-                    val fm = textPaint.fontMetrics
-                    canvas.drawText(label, cx, cy - (fm.ascent + fm.descent) * 0.5f, textPaint)
+                    val tint = if (shiftState == KeyboardMode.ENGLISH_CAPS) colorAccentKeyBg else colorFuncKeyText
+                    drawCenteredIcon(canvas, icon, cx, cy, 21f * dp, tint)
                 }
                 else -> {
                     val displayLabel = spec.label
@@ -273,6 +289,21 @@ class KeyboardView @JvmOverloads constructor(
         }
     }
 
+    private fun drawCenteredIcon(
+        canvas: Canvas,
+        drawable: android.graphics.drawable.Drawable?,
+        cx: Float,
+        cy: Float,
+        sizePx: Float,
+        tint: Int
+    ) {
+        drawable ?: return
+        val half = (sizePx * 0.5f).toInt()
+        drawable.setBounds(cx.toInt() - half, cy.toInt() - half, cx.toInt() + half, cy.toInt() + half)
+        drawable.setTint(tint)
+        drawable.draw(canvas)
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         val actionIndex = event.actionIndex
         val pointerId = event.getPointerId(actionIndex)
@@ -288,6 +319,9 @@ class KeyboardView @JvmOverloads constructor(
 
                 if (hit.spec.type == KeyType.BACKSPACE) {
                     backspaceActive = true
+                    backspacePointerId = pointerId
+                    backspaceStartX = x
+                    backspaceSwipeSteps = 0
                     listener?.onKeyTap(hit.spec, isLongPress = false)
                     handler.removeCallbacks(backspaceRepeatRunnable)
                     handler.postDelayed(backspaceRepeatRunnable, BACKSPACE_INITIAL_DELAY_MS)
@@ -329,6 +363,24 @@ class KeyboardView @JvmOverloads constructor(
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (backspacePointerId != -1) {
+                    val idx = event.findPointerIndex(backspacePointerId)
+                    if (idx >= 0) {
+                        val dxLeft = backspaceStartX - event.getX(idx)
+                        if (dxLeft >= spaceSwipeStepPx * 1.4f) {
+                            // User is swiping left from Backspace: switch from timer repeat to swipe delete.
+                            handler.removeCallbacks(backspaceRepeatRunnable)
+                            val steps = (dxLeft / (spaceSwipeStepPx * 1.4f)).toInt()
+                            if (steps > backspaceSwipeSteps) {
+                                repeat(steps - backspaceSwipeSteps) {
+                                    listener?.onBackspaceRepeat()
+                                }
+                                backspaceSwipeSteps = steps
+                                performFeedback(light = true)
+                            }
+                        }
+                    }
+                }
                 if (spacePointerId != -1 && spaceSwipeEnabled) {
                     val idx = event.findPointerIndex(spacePointerId)
                     if (idx >= 0) {
@@ -356,7 +408,10 @@ class KeyboardView @JvmOverloads constructor(
 
                 if (kb != null) {
                     when (kb.spec.type) {
-                        KeyType.BACKSPACE -> stopBackspaceRepeat()
+                        KeyType.BACKSPACE -> {
+                            stopBackspaceRepeat()
+                            if (pointerId == backspacePointerId) backspacePointerId = -1
+                        }
                         KeyType.SPACE -> {
                             val wasSwiped = spaceSwiped && pointerId == spacePointerId
                             val wasLong = longPressTriggered.remove(pointerId)
@@ -400,6 +455,7 @@ class KeyboardView @JvmOverloads constructor(
         longPressTriggered.clear()
         activePointers.clear()
         stopBackspaceRepeat()
+        backspacePointerId = -1
         spacePointerId = -1
         spaceSwiped = false
         dismissPopup()

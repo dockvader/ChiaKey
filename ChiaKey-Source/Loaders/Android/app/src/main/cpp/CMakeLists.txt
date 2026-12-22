@@ -22,6 +22,7 @@ add_library(chiakey_jni SHARED
 target_include_directories(chiakey_jni PRIVATE
     "${CHIAKEY_CORE_DIR}/Headers"
     "${CHIAKEY_SOURCE_DIR}/Frameworks/OpenVanilla/Headers"
+    "${CHIAKEY_SOURCE_DIR}/Frameworks/Manjusri/Headers"
     "${CHIAKEY_SOURCE_DIR}/ExternalLibraries/sqlite"
 )
 

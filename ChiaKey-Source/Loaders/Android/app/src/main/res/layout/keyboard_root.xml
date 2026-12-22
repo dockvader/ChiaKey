@@ -67,6 +67,12 @@
                 android:layout_height="220dp"
                 android:visibility="gone" />
 
+            <org.chiakey.android.ime.EmojiPanelView
+                android:id="@+id/emoji_panel"
+                android:layout_width="match_parent"
+                android:layout_height="220dp"
+                android:visibility="gone" />
+
         </FrameLayout>
 
     </LinearLayout>

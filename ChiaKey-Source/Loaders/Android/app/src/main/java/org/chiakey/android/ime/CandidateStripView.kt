@@ -32,6 +32,7 @@ class CandidateStripView @JvmOverloads constructor(
         fun onOpenSettings()
         fun onHideKeyboard()
         fun onToggleLanguage()
+        fun onToggleEmoji()
     }
 
     var listener: Listener? = null
@@ -66,6 +67,9 @@ class CandidateStripView @JvmOverloads constructor(
         val settingsBtn = makeIconButton(R.drawable.ic_settings, "設定") {
             listener?.onOpenSettings()
         }
+        val emojiBtn = makeIconButton(R.drawable.ic_emoji, "表情符號") {
+            listener?.onToggleEmoji()
+        }
         modeBadge = TextView(context).apply {
             text = "千秋注音"
             setTextSize(TypedValue.COMPLEX_UNIT_DIP, 13f)
@@ -79,6 +83,7 @@ class CandidateStripView @JvmOverloads constructor(
         }
 
         toolbarContainer.addView(settingsBtn)
+        toolbarContainer.addView(emojiBtn)
         toolbarContainer.addView(modeBadge)
         toolbarContainer.addView(hideBtn)
 

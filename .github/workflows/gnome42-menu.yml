@@ -44,6 +44,28 @@ jobs:
       - name: Probe with this branch
         continue-on-error: true
         run: dbus-run-session -- ChiaKey-Source/Loaders/Linux-IBus/Tests/gnome42/probe.sh branch probe-out
+      - name: Write the results to the run summary
+        if: always()
+        run: |
+          {
+            echo '## GNOME 42 menu probe'
+            echo '```'
+            gnome-shell --version 2>&1 || echo "no gnome-shell"
+            dpkg-query -W ibus gnome-shell ibus-chiakey 2>&1
+            echo '```'
+            for label in v2.0.1 branch; do
+              echo "### $label"
+              echo '```'
+              cat "probe-out/$label.txt" 2>&1 || echo "(no result)"
+              echo '```'
+              echo '<details><summary>shell log</summary>'
+              echo
+              echo '```'
+              tail -n 60 "probe-out/$label-shell.log" 2>&1 | cut -c1-300
+              echo '```'
+              echo '</details>'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -5,6 +5,7 @@
 # screenshot with the menu open.  Run inside dbus-run-session.
 # Usage: probe.sh LABEL OUTDIR
 set -u
+exec 2>&1
 label=$1
 out=$2
 here=$(cd "$(dirname "$0")" && pwd)
@@ -23,10 +24,12 @@ ev() {
   gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell \
     --method org.gnome.Shell.Eval "$1" 2>&1
 }
+ready=no
 for _ in $(seq 90); do
-  ev '1' | grep -q true && break
+  if ev '1' | grep -q true; then ready=yes; break; fi
   sleep 1
 done
+echo "shell answering Eval: $ready" >"$out/$label.txt"
 sleep 8
 {
   echo "== $label"
@@ -48,7 +51,7 @@ sleep 8
   echo "-- engine process"
   pgrep -a ibus-engine-chiakey || echo "not running"
   kill "$app" 2>/dev/null
-} | tee "$out/$label.txt"
+} 2>&1 | tee -a "$out/$label.txt"
 kill "$shell" 2>/dev/null
 sleep 2
 pkill -f ibus-daemon 2>/dev/null

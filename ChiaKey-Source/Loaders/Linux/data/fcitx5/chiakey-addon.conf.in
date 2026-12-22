@@ -1,0 +1,9 @@
+[Addon]
+Name=ChiaKey
+Name[zh_TW]=千秋輸入法
+Type=SharedLibrary
+Library=libchiakey
+Category=InputMethod
+Version=@PROJECT_VERSION@
+OnDemand=True
+Configurable=False

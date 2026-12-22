@@ -3,17 +3,16 @@
 //
 // The IBusEngine subclass: IBus key events go to a Session, and the Session's
 // Display becomes committed text, preedit, the lookup table and auxiliary
-// text. One ChiaKey::Runtime per process, one Engine per IBus engine
-// instance (input context), as ChiaKeyCore.h asks.
+// text. The runtime and settings are the process's Host (Common/Host.h); each
+// IBus engine instance (input context) has its own Session and Engine.
 //
 
 #include "ChiaKeyIBusEngine.h"
 
-#include <ctime>
 #include <memory>
 #include <string>
 
-#include "HostConfig.h"
+#include "Host.h"
 #include "OVBase.h"
 #include "OVKey.h"
 #include "Session.h"
@@ -21,107 +20,8 @@
 namespace {
 
 using ChiaKeyLinux::Display;
-using ChiaKeyLinux::HostConfig;
+using ChiaKeyLinux::Host;
 using ChiaKeyLinux::Session;
-
-// --- the process's runtime --------------------------------------------------
-
-// State shared by every input context of the process.
-struct Host {
-  bool started = false;
-  // null when the lexicon is missing or will not open; error says why
-  std::shared_ptr<ChiaKey::Runtime> runtime;
-  std::string error;
-  HostConfig config;
-  // chiakey.conf's mtime when config was read, to notice an edit
-  std::time_t configTime = 0;
-  // Chinese or English, shared by every input context like on macOS
-  bool chinese = true;
-};
-
-// Function-local, so it is built on first use in the engine's init.
-Host& TheHost() {
-  static Host host;
-  return host;
-}
-
-// The settings the engine keeps in its modules rather than in EngineConfig.
-// Changing either rebuilds every engine context, so only on a real change.
-void ApplyModuleSettings() {
-  Host& host = TheHost();
-  if (!host.runtime) return;
-  if (!host.config.inputMethod.empty() &&
-      host.config.inputMethod != host.runtime->primaryInputMethod()) {
-    host.runtime->setPrimaryInputMethod(host.config.inputMethod);
-  }
-  if (host.runtime->associatedPhrasesEnabled() != host.config.associatedPhrases) {
-    host.runtime->setAssociatedPhrasesEnabled(host.config.associatedPhrases);
-  }
-}
-
-// Opens the runtime on first use. Without a lexicon the host still runs:
-// keys pass through and the auxiliary text says what is missing.
-void StartHost() {
-  Host& host = TheHost();
-  if (host.started) return;
-  host.started = true;
-  host.config = HostConfig::Load();
-  host.configTime = HostConfig::ModificationTime();
-  host.chinese = host.config.startInChinese;
-
-  ChiaKey::RuntimePaths paths;
-  paths.lexiconDatabasePath = ChiaKeyLinux::LexiconDatabasePath();
-  paths.resourcePath = ChiaKeyLinux::DataDirectory();
-  paths.loadedPath = paths.resourcePath;
-  paths.writablePath = ChiaKeyLinux::UserDataDirectory();
-  if (!g_file_test(paths.lexiconDatabasePath.c_str(), G_FILE_TEST_EXISTS)) {
-    host.error = "找不到詞庫 " + paths.lexiconDatabasePath;
-  } else {
-    try {
-      host.runtime = ChiaKey::Runtime::Create(paths, host.config.engine, &host.error);
-    } catch (const std::exception& exception) {
-      host.error = exception.what();
-    }
-  }
-  if (host.runtime) {
-    ApplyModuleSettings();
-  } else {
-    if (host.error.empty()) host.error = "無法開啟詞庫";
-    g_warning("ChiaKey: %s", host.error.c_str());
-  }
-}
-
-// Rereads chiakey.conf when it changed since it was read (checked on focus
-// in), so an edit applies without restarting IBus.
-void ReloadConfigIfChanged() {
-  Host& host = TheHost();
-  const std::time_t modified = HostConfig::ModificationTime();
-  if (modified == host.configTime) return;
-  host.configTime = modified;
-  host.config = HostConfig::Load();
-  if (host.runtime) {
-    host.runtime->setConfig(host.config.engine);
-    ApplyModuleSettings();
-  }
-}
-
-// Writes the panel's toggles to chiakey.conf and applies them; the mtime is
-// taken so the write does not count as an edit to reload.
-void SaveConfig() {
-  Host& host = TheHost();
-  host.config.save();
-  host.configTime = HostConfig::ModificationTime();
-  if (host.runtime) {
-    host.runtime->setConfig(host.config.engine);
-    ApplyModuleSettings();
-  }
-}
-
-// Writes learning a busy database put off; normally the engine saves as it goes.
-void SaveLearning() {
-  Host& host = TheHost();
-  if (host.runtime && host.runtime->hasUnsavedLearning()) host.runtime->saveLearning();
-}
 
 }  // namespace
 
@@ -129,7 +29,7 @@ void SaveLearning() {
 
 struct _ChiaKeyIBusEngine {
   IBusEngine parent;
-  Session* session;
+  std::unique_ptr<Session>* session;  // a pointer: GObject zero-fills the struct
   // reused for every update of the candidate list
   IBusLookupTable* table;
   // the panel menu; the three below are owned by it
@@ -157,14 +57,14 @@ IBusText* Text(const std::string& string) { return ibus_text_new_from_string(str
 // Brings the panel menu in line with the mode and the settings; notify sends
 // the changes to the panel (not needed right before registering the list).
 void UpdateProperties(ChiaKeyIBusEngine* self, bool notify) {
-  Host& host = TheHost();
-  const bool chinese = self->session->chineseMode();
+  const Host& host = Host::Get();
+  const bool chinese = (*self->session)->chineseMode();
   ibus_property_set_label(self->modeProperty, Text(chinese ? "中文" : "English"));
   ibus_property_set_symbol(self->modeProperty, Text(chinese ? "中" : "英"));
   ibus_property_set_state(self->learningProperty,
-                          host.config.engine.learningPaused ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED);
+                          host.config().engine.learningPaused ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED);
   ibus_property_set_state(self->associatedProperty,
-                          host.config.associatedPhrases ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED);
+                          host.config().associatedPhrases ? PROP_STATE_CHECKED : PROP_STATE_UNCHECKED);
   if (notify) {
     IBusEngine* engine = IBUS_ENGINE(self);
     ibus_engine_update_property(engine, self->modeProperty);
@@ -177,7 +77,7 @@ void UpdateProperties(ChiaKeyIBusEngine* self, bool notify) {
 // candidate list and the auxiliary text.
 void Refresh(ChiaKeyIBusEngine* self) {
   IBusEngine* engine = IBUS_ENGINE(self);
-  const Display display = self->session->display();
+  const Display display = (*self->session)->display();
 
   if (!display.commit.empty()) ibus_engine_commit_text(engine, Text(display.commit));
 
@@ -208,7 +108,7 @@ void Refresh(ChiaKeyIBusEngine* self) {
     for (const std::string& candidate : display.candidates)
       ibus_lookup_table_append_candidate(table, Text(candidate));
     // labels are the selection keys the engine reads
-    const std::string& keys = TheHost().config.engine.candidateSelectionKeys;
+    const std::string& keys = Host::Get().config().engine.candidateSelectionKeys;
     for (unsigned i = 0; i < display.candidatesPerPage && i < keys.size(); ++i)
       ibus_lookup_table_set_label(table, i, Text(std::string(1, keys[i])));
     // IBus pages the table itself and shows the page holding the cursor
@@ -218,9 +118,7 @@ void Refresh(ChiaKeyIBusEngine* self) {
     ibus_engine_hide_lookup_table(engine);
   }
 
-  std::string auxiliary = display.auxiliary;
-  if (!self->session->hasEngine() && self->session->chineseMode() && !TheHost().error.empty())
-    auxiliary = "千秋輸入法：" + TheHost().error;
+  const std::string auxiliary = Host::Get().auxiliaryText(**self->session, display.auxiliary);
   if (auxiliary.empty()) {
     ibus_engine_hide_auxiliary_text(engine);
   } else {
@@ -228,21 +126,15 @@ void Refresh(ChiaKeyIBusEngine* self) {
   }
 }
 
-// The settings the Session itself reads.
-void ApplySessionSettings(ChiaKeyIBusEngine* self) {
-  const Host& host = TheHost();
-  self->session->setShiftTogglesMode(host.config.shiftTogglesMode);
-  self->session->setHorizontalCandidates(host.config.engine.horizontalCandidatePanel);
-}
-
 // Every key press and release. Refreshes only when something may have
 // changed, so passing keys through costs no D-Bus traffic.
 gboolean ProcessKeyEvent(IBusEngine* engine, guint keyval, guint /*keycode*/, guint modifiers) {
   ChiaKeyIBusEngine* self = Self(engine);
-  const bool handled = self->session->processKey(keyval, modifiers);
-  const bool modeChanged = self->session->takeModeChanged();
+  Session& session = **self->session;
+  const bool handled = session.processKey(keyval, modifiers);
+  const bool modeChanged = session.takeModeChanged();
   if (modeChanged) {
-    TheHost().chinese = self->session->chineseMode();
+    Host::Get().setChinese(session.chineseMode());
     UpdateProperties(self, true);
   }
   if (handled || modeChanged) Refresh(self);
@@ -260,9 +152,10 @@ void RegisterProperties(ChiaKeyIBusEngine* self) {
 // context switched to, and give the panel this engine's menu.
 void FocusIn(IBusEngine* engine) {
   ChiaKeyIBusEngine* self = Self(engine);
-  ReloadConfigIfChanged();
-  ApplySessionSettings(self);
-  self->session->setChineseMode(TheHost().chinese);
+  Host& host = Host::Get();
+  host.reloadConfigIfChanged();
+  host.applySessionSettings(**self->session);
+  (*self->session)->setChineseMode(host.chinese());
   RegisterProperties(self);
   Refresh(self);
 }
@@ -270,16 +163,16 @@ void FocusIn(IBusEngine* engine) {
 void FocusOut(IBusEngine* engine) {
   // the client commits the preedit itself (IBUS_ENGINE_PREEDIT_COMMIT)
   ChiaKeyIBusEngine* self = Self(engine);
-  self->session->reset();
+  (*self->session)->reset();
   ibus_engine_hide_lookup_table(engine);
   ibus_engine_hide_auxiliary_text(engine);
-  SaveLearning();
+  Host::Get().saveLearning();
 }
 
 // The app asked to start over (e.g. the cursor was moved by the mouse).
 void Reset(IBusEngine* engine) {
   ChiaKeyIBusEngine* self = Self(engine);
-  self->session->reset();
+  (*self->session)->reset();
   ibus_engine_hide_preedit_text(engine);
   ibus_engine_hide_lookup_table(engine);
   ibus_engine_hide_auxiliary_text(engine);
@@ -293,7 +186,7 @@ void Enable(IBusEngine* engine) { RegisterProperties(Self(engine)); }
 // gets every key untouched.
 void SetContentType(IBusEngine* engine, guint purpose, guint /*hints*/) {
   ChiaKeyIBusEngine* self = Self(engine);
-  self->session->setPasswordField(purpose == IBUS_INPUT_PURPOSE_PASSWORD ||
+  (*self->session)->setPasswordField(purpose == IBUS_INPUT_PURPOSE_PASSWORD ||
                                   purpose == IBUS_INPUT_PURPOSE_PIN);
   Refresh(self);
 }
@@ -301,13 +194,13 @@ void SetContentType(IBusEngine* engine, guint purpose, guint /*hints*/) {
 // Another input method was chosen.
 void Disable(IBusEngine* engine) {
   Reset(engine);
-  SaveLearning();
+  Host::Get().saveLearning();
 }
 
 // The panel's page and cursor buttons and the mouse wheel over the list.
 void SendKey(IBusEngine* engine, int keyCode) {
   ChiaKeyIBusEngine* self = Self(engine);
-  if (self->session->sendKeyCode(keyCode)) Refresh(self);
+  if ((*self->session)->sendKeyCode(keyCode)) Refresh(self);
 }
 
 void PageUp(IBusEngine* engine) { SendKey(engine, OpenVanilla::OVKeyCode::PageUp); }
@@ -318,31 +211,27 @@ void CursorDown(IBusEngine* engine) { SendKey(engine, OpenVanilla::OVKeyCode::Do
 // A candidate clicked in the panel; index is within the page shown.
 void CandidateClicked(IBusEngine* engine, guint index, guint /*button*/, guint /*state*/) {
   ChiaKeyIBusEngine* self = Self(engine);
-  if (self->session->selectCandidateOnPage(index)) Refresh(self);
+  if ((*self->session)->selectCandidateOnPage(index)) Refresh(self);
 }
 
 // A panel menu item; for a toggle, state is its new state.
 void PropertyActivate(IBusEngine* engine, const gchar* name, guint state) {
   ChiaKeyIBusEngine* self = Self(engine);
-  Host& host = TheHost();
+  Session& session = **self->session;
+  Host& host = Host::Get();
   const std::string property = name ? name : "";
   if (property == "InputMode") {
-    self->session->setChineseMode(!self->session->chineseMode());
-    host.chinese = self->session->chineseMode();
+    session.setChineseMode(!session.chineseMode());
+    host.setChinese(session.chineseMode());
     Refresh(self);
   } else if (property == "LearningPaused") {
-    host.config.engine.learningPaused = state == PROP_STATE_CHECKED;
-    SaveConfig();
+    host.config().engine.learningPaused = state == PROP_STATE_CHECKED;
+    host.saveConfig();
   } else if (property == "AssociatedPhrases") {
-    host.config.associatedPhrases = state == PROP_STATE_CHECKED;
-    SaveConfig();
+    host.config().associatedPhrases = state == PROP_STATE_CHECKED;
+    host.saveConfig();
   } else if (property == "Setup") {
-    HostConfig::Load();  // writes the commented defaults if there is no file
-    gchar* quoted = g_shell_quote(HostConfig::Path().c_str());
-    gchar* command = g_strconcat("xdg-open ", quoted, nullptr);
-    g_spawn_command_line_async(command, nullptr);
-    g_free(command);
-    g_free(quoted);
+    Host::openConfigFile();
   }
   UpdateProperties(self, true);
 }
@@ -357,7 +246,7 @@ IBusProperty* NewProperty(const char* key, IBusPropType type, const char* label,
 // context goes away.
 void Destroy(IBusObject* object) {
   ChiaKeyIBusEngine* self = reinterpret_cast<ChiaKeyIBusEngine*>(object);
-  SaveLearning();
+  Host::Get().saveLearning();
   delete self->session;
   self->session = nullptr;
   g_clear_object(&self->table);
@@ -387,17 +276,7 @@ static void chiakey_ibus_engine_class_init(ChiaKeyIBusEngineClass* klass) {
 
 // A new input context: its own Engine on the shared runtime.
 static void chiakey_ibus_engine_init(ChiaKeyIBusEngine* self) {
-  StartHost();
-  Host& host = TheHost();
-  std::unique_ptr<ChiaKey::Engine> engine;
-  if (host.runtime) {
-    std::string error;
-    engine = host.runtime->createEngine(&error);
-    if (!engine) g_warning("ChiaKey: %s", error.c_str());
-  }
-  self->session = new Session(std::move(engine));
-  self->session->setChineseMode(host.chinese);
-  ApplySessionSettings(self);
+  self->session = new std::unique_ptr<Session>(Host::Get().newSession());
 
   self->table = ibus_lookup_table_new(10, 0, TRUE, FALSE);
   g_object_ref_sink(self->table);
@@ -417,4 +296,6 @@ static void chiakey_ibus_engine_init(ChiaKeyIBusEngine* self) {
   UpdateProperties(self, false);
 }
 
-void chiakey_ibus_engine_save_learning() { SaveLearning(); }
+void chiakey_ibus_engine_save_learning() {
+  if (ChiaKeyLinux::Host* host = ChiaKeyLinux::Host::Running()) host->saveLearning();
+}

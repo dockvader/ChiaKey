@@ -140,7 +140,7 @@ bool Session::selectCandidateOnPage(unsigned indexInPage) {
   const ChiaKey::CandidateState& panel = state.candidateState;
   if (!panel.visible || panel.candidatesPerPage == 0) return false;
   // the panel numbers candidates within the page it shows, which is the
-  // engine's current page: IBus pages the lookup table the same way
+  // engine's current page: IBus pages the lookup table the same way, and the Fcitx host shows that page
   const size_t index = panel.currentPage * panel.candidatesPerPage + indexInPage;
   if (index >= panel.candidates.size()) return false;
   return engine_->selectCandidate(index);

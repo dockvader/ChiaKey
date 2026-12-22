@@ -20,7 +20,7 @@ constexpr const char* kGroup = "ChiaKey";
 
 // Written when there is no file yet: the defaults, each with what it does,
 // in the user's language. Load() reads the same keys back.
-constexpr const char* kTemplate = R"(# 千秋輸入法（IBus）設定。存檔後切換一次視窗或輸入框即套用，不必重開 IBus。
+constexpr const char* kTemplate = R"(# 千秋輸入法 Linux 版設定（IBus 版與 Fcitx 5 版共用）。存檔後切換一次視窗或輸入框即套用，不必重開輸入法。
 
 [ChiaKey]
 # 注音鍵盤排列：Standard（大千）、ETen（倚天）、Hsu（許氏）、ETen26、IBM、HanyuPinyin
@@ -148,7 +148,7 @@ HostConfig HostConfig::Load() {
   }
   g_key_file_free(file);
   // The engine can expand a vertical list into columns of pages (Right
-  // arrow); IBus's lookup table shows one list only, so it is never expanded.
+  // arrow); IBus's lookup table and the Fcitx candidate list show one list only, so it is never expanded.
   config.engine.expandableCandidatePanel = false;
   return config;
 }

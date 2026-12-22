@@ -1,4 +1,4 @@
-name: Linux (IBus)
+name: Linux
 
 on:
   workflow_dispatch:
@@ -15,7 +15,7 @@ on:
     branches:
       - '**'
     paths:
-      - 'ChiaKey-Source/Loaders/Linux-IBus/**'
+      - 'ChiaKey-Source/Loaders/Linux/**'
       - 'ChiaKey-Source/Frameworks/**'
       - 'ChiaKey-Source/ModulePackages/OVIMMandarin/**'
       - 'ChiaKey-Source/ModulePackages/OVIMGeneric/**'
@@ -23,7 +23,7 @@ on:
       - '.github/workflows/linux.yml'
   pull_request:
     paths:
-      - 'ChiaKey-Source/Loaders/Linux-IBus/**'
+      - 'ChiaKey-Source/Loaders/Linux/**'
       - 'ChiaKey-Source/Frameworks/**'
       - 'ChiaKey-Source/ModulePackages/OVIMMandarin/**'
       - 'ChiaKey-Source/ModulePackages/OVIMGeneric/**'
@@ -73,13 +73,14 @@ jobs:
           sudo apt-get -o Acquire::Retries=3 install -y -q --no-install-recommends \
             cmake ninja-build pkg-config dpkg-dev libgtest-dev \
             libibus-1.0-dev libglib2.0-dev libssl-dev libcurl4-openssl-dev \
-            ibus dbus python3-gi gir1.2-ibus-1.0
+            libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev \
+            ibus dbus python3-gi gir1.2-ibus-1.0 fcitx5 fcitx5-modules
       - name: Build, test, package, install and test again
-        run: ChiaKey-Source/Loaders/Linux-IBus/Packaging/ci-build-and-test.sh build-linux lexicon
+        run: ChiaKey-Source/Loaders/Linux/Packaging/ci-build-and-test.sh build-linux lexicon
       - uses: actions/upload-artifact@v4
         with:
-          name: ibus-chiakey-${{ matrix.os }}
-          path: build-linux/ibus-chiakey_*.deb
+          name: chiakey-linux-${{ matrix.os }}
+          path: build-linux/packages/*
           if-no-files-found: error
 
   rpm:
@@ -102,8 +103,9 @@ jobs:
               --setopt=timeout=60 --setopt=minrate=10k --setopt=retries=5 \
               git tar gzip findutils which \
               cmake ninja-build gcc-c++ pkgconf-pkg-config rpm-build gtest-devel \
-              ibus-devel glib2-devel openssl-devel libcurl-devel \
-              ibus dbus-daemon python3-gobject && exit 0
+              ibus-devel glib2-devel openssl-devel libcurl-devel fcitx5-devel \
+              ibus dbus-daemon python3-gobject fcitx5 \
+              fcitx5-gtk fcitx5-qt fcitx5-configtool fcitx5-autostart && exit 0
             echo "dnf install failed (attempt $attempt), retrying"
             dnf clean metadata
           done
@@ -114,11 +116,11 @@ jobs:
           name: lexicon
           path: lexicon
       - name: Build, test, package, install and test again
-        run: ChiaKey-Source/Loaders/Linux-IBus/Packaging/ci-build-and-test.sh build-linux lexicon
+        run: ChiaKey-Source/Loaders/Linux/Packaging/ci-build-and-test.sh build-linux lexicon
       - uses: actions/upload-artifact@v4
         with:
-          name: ibus-chiakey-fedora${{ matrix.fedora }}
-          path: build-linux/ibus-chiakey_*.rpm
+          name: chiakey-linux-fedora${{ matrix.fedora }}
+          path: build-linux/packages/*
           if-no-files-found: error
 
   release:
@@ -134,10 +136,10 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: ibus-chiakey-*
+          pattern: chiakey-linux-*
           merge-multiple: true
           path: dist
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ChiaKey-Source/Loaders/Linux-IBus/Packaging/publish-release.sh dist
+        run: ChiaKey-Source/Loaders/Linux/Packaging/publish-release.sh dist

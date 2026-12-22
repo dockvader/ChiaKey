@@ -1,8 +1,9 @@
 //
 // KeyMapping.h
 //
-// X keysyms and IBus modifier state to ChiaKey's key codes and modifiers.
-// Free of X and IBus headers so the unit tests can use it.
+// X keysyms and X/IBus modifier state to ChiaKey's key codes and modifiers.
+// Fcitx 5 uses the same keysyms and bits (its adapter converts Super and
+// releases). Free of X, IBus and Fcitx headers so the unit tests can use it.
 //
 
 #ifndef CHIAKEY_LINUX_KEY_MAPPING_H_

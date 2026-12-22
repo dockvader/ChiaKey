@@ -1,0 +1,8 @@
+[InputMethod]
+Name=ChiaKey
+Name[zh_TW]=千秋輸入法
+Icon=@CHIAKEY_ICON_PATH@
+Label=千
+LangCode=zh_TW
+Addon=chiakey
+Configurable=False

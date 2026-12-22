@@ -1,4 +1,4 @@
-// Session: the key and display logic of the IBus engine, driven with X keysyms
+// Session: the key and display logic of the Linux hosts, driven with X keysyms
 // on the fixture lexicon (FixtureLexicon.h). Each test gets a new engine on a
 // shared runtime with learning paused, so no test's picks affect another.
 #include <sqlite3.h>

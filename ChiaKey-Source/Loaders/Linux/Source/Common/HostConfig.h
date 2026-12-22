@@ -1,7 +1,7 @@
 //
 // HostConfig.h
 //
-// The IBus host's settings, in $XDG_CONFIG_HOME/chiakey/chiakey.conf (a
+// The Linux hosts' settings (IBus and Fcitx 5 share them), in $XDG_CONFIG_HOME/chiakey/chiakey.conf (a
 // GKeyFile). ChiaKeyCore reapplies the EngineConfig it is given, so the host
 // keeps them (ChiaKeyCore.h).
 //

@@ -2,7 +2,8 @@
 // Session.h
 //
 // One input context's ChiaKey::Engine and the key and display logic of the
-// IBus host, kept free of IBus and GLib so Tests/SessionTests.cpp can drive it.
+// Linux hosts (IBus and Fcitx 5), kept free of both and of GLib so the unit
+// tests (Tests/Unit/SessionTest.cpp) can drive it.
 //
 
 #ifndef CHIAKEY_LINUX_SESSION_H_
@@ -20,7 +21,7 @@
 namespace ChiaKeyLinux {
 
 // What the engine's state asks the host to show, from Session::display().
-// Offsets and lengths count Unicode code points of preedit, as IBusText does.
+// Offsets and lengths count Unicode code points of preedit, as IBusText does (the Fcitx host converts them to bytes).
 struct Display {
   // text to commit to the app now; empty when there is none
   std::string commit;
@@ -45,11 +46,11 @@ struct Display {
   // laid out in a row (settings: HorizontalCandidates) rather than a column
   bool horizontal = false;
 
-  // a tooltip or notification from the engine, for IBus's auxiliary text
+  // a tooltip or notification from the engine, for the auxiliary text
   std::string auxiliary;
 };
 
-// One input context's ChiaKey::Engine, with the rules of the IBus host:
+// One input context's ChiaKey::Engine, with the rules of the Linux hosts:
 //
 // - In Chinese mode keys go to the engine. With nothing composed, editing
 //   keys (Return, Backspace, arrows...), Ctrl/Alt/Super shortcuts and keypad
@@ -68,8 +69,8 @@ class Session {
   // engine may be null (no lexicon): every key then passes through
   explicit Session(std::unique_ptr<ChiaKey::Engine> engine);
 
-  // An X keysym and IBus modifier state, as IBusEngine::process_key_event
-  // gets them. True when the key was used and must not reach the app.
+  // An X keysym and X/IBus modifier state, as IBusEngine::process_key_event
+  // gets them (the Fcitx host converts its state to these bits). True when the key was used and must not reach the app.
   bool processKey(uint32_t keyval, uint32_t state);
 
   // Picks a candidate by its index within the page the panel shows, as
@@ -84,7 +85,7 @@ class Session {
   // from and reported by the next display(). Falls back to committing the
   // composing text without the reading if the engine will not take it.
   void commitComposition();
-  // Drops what is being composed without committing it (focus out, IBus reset).
+  // Drops what is being composed without committing it (focus out, a reset from the app).
   void reset();
 
   bool hasEngine() const { return engine_ != nullptr; }
@@ -100,7 +101,7 @@ class Session {
   bool takeModeChanged();
 
   // The app says the focused field takes a password or PIN (IBus content
-  // type). Entering one commits what is being composed.
+  // type, Fcitx capability flag). Entering one commits what is being composed.
   void setPasswordField(bool password);
   bool passwordField() const { return password_; }
 
@@ -128,7 +129,7 @@ class Session {
   bool shiftAlone_ = false;
 };
 
-// UTF-8 helpers shared with the IBus glue. Positions count code points;
+// UTF-8 helpers shared with the host glue. Positions count code points;
 // SubstringByCodePoints clips a range that runs past the end.
 unsigned CodePointCount(const std::string& utf8);
 std::string SubstringByCodePoints(const std::string& utf8, unsigned start, unsigned length);

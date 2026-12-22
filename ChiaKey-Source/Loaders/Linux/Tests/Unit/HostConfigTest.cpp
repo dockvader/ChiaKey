@@ -69,7 +69,7 @@ TEST_F(HostConfigTest, AMissingFileIsWrittenWithCommentedDefaults) {
   EXPECT_EQ(config.engine.keyboardLayout, "Standard");
   EXPECT_EQ(config.engine.candidateSelectionKeys, "1234567890");
   EXPECT_FALSE(config.engine.horizontalCandidatePanel);
-  EXPECT_FALSE(config.engine.expandableCandidatePanel) << "IBus shows one list only";
+  EXPECT_FALSE(config.engine.expandableCandidatePanel) << "the Linux hosts show one list only";
   EXPECT_TRUE(config.engine.showCandidateListWithSpace);
   EXPECT_FALSE(config.engine.learningPaused);
   EXPECT_EQ(config.engine.punctuationWidth, "Lexicon");
@@ -113,7 +113,7 @@ TEST_F(HostConfigTest, ReadsEverySetting) {
   EXPECT_EQ(e.keyboardLayout, "ETen");
   EXPECT_EQ(e.candidateSelectionKeys, "asdfghjkl");
   EXPECT_TRUE(e.horizontalCandidatePanel);
-  EXPECT_FALSE(e.expandableCandidatePanel) << "IBus shows one list only";
+  EXPECT_FALSE(e.expandableCandidatePanel) << "the Linux hosts show one list only";
   EXPECT_FALSE(e.showCandidateListWithSpace);
   EXPECT_TRUE(e.candidateCursorAtEndOfTargetBlock);
   EXPECT_TRUE(e.clearComposingTextWithEsc);

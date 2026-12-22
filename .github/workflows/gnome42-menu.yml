@@ -43,7 +43,11 @@ jobs:
         run: ChiaKey-Source/Loaders/Linux-IBus/Packaging/ci-build-and-test.sh build-linux lexicon
       - name: Probe with this branch
         continue-on-error: true
-        run: dbus-run-session -- ChiaKey-Source/Loaders/Linux-IBus/Tests/gnome42/probe.sh branch probe-out
+        run: |
+          P=ChiaKey-Source/Loaders/Linux-IBus/Tests/gnome42/probe.sh
+          dbus-run-session -- $P branch probe-out normal
+          dbus-run-session -- $P branch-daemon-first probe-out daemon-first
+          dbus-run-session -- $P branch-restart probe-out restart
       - name: Write the results to the run summary
         if: always()
         run: |
@@ -53,7 +57,7 @@ jobs:
             gnome-shell --version 2>&1 || echo "no gnome-shell"
             dpkg-query -W ibus gnome-shell ibus-chiakey 2>&1
             echo '```'
-            for label in v2.0.1 branch; do
+            for label in v2.0.1 branch branch-daemon-first branch-restart; do
               echo "### $label"
               echo '```'
               cat "probe-out/$label.txt" 2>&1 || echo "(no result)"

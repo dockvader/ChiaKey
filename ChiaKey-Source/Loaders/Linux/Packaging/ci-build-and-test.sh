@@ -60,7 +60,7 @@ case "${packages[0]}" in
     $SUDO dnf install -y "${packages[@]}"
     for package in "${packages[@]}"; do
       echo "$(basename "$package"):"
-      rpm -qpR "$package" | grep -v '^rpmlib'
+      rpm -qpR "$package" | grep -v '^rpmlib' || true
     done ;;
 esac
 echo "::endgroup::"

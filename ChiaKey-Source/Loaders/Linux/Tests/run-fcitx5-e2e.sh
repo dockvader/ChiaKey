@@ -12,7 +12,8 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/chiakey-fcitx5.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+# a frontend fcitx5 loads anyway may still be writing as it exits
+trap 'rm -rf "$WORK" 2>/dev/null || { sleep 1; rm -rf "$WORK" 2>/dev/null; } || true' EXIT
 
 INSTALLED=0
 MODE=real
@@ -72,13 +73,17 @@ for candidate in ${PYTHON:-} python3 /usr/bin/python3 /usr/bin/python3.*; do
   fi
 done
 [[ -n "$PYTHON_GI" ]] || { echo "no Python with python3-gi" >&2; exit 1; }
-export PYTHON_GI MODE HERE
+OTHER_ADDONS=classicui,clipboard,emoji,fcitx4frontend,ibusfrontend,imselector,kimpanel
+OTHER_ADDONS+=,notificationitem,notifications,quickphrase,spell,unicode,virtualkeyboard
+OTHER_ADDONS+=,wayland,waylandim,xcb,xim
+export PYTHON_GI MODE HERE OTHER_ADDONS
 
 # no display: Fcitx runs with only the addons the test needs
 unset DISPLAY WAYLAND_DISPLAY
 status=0
 dbus-run-session -- bash -c '
-  fcitx5 --disable=all --enable=dbus,dbusfrontend,keyboard,chiakey \
+  # "all" is new in Fcitx 5.1; Fcitx 5.0 (Ubuntu 22.04) needs the names
+  fcitx5 --disable=all,$OTHER_ADDONS --enable=dbus,dbusfrontend,keyboard,chiakey \
     >"$XDG_CACHE_HOME/fcitx5.log" 2>&1 &
   fcitx=$!
   arg=""

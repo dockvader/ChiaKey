@@ -45,6 +45,20 @@ if [[ ${#programs[@]} -eq 0 ]]; then
   exit 1
 fi
 
+# every package must open: a broken one is never published
+broken=0
+for f in "${built[@]}"; do
+  case "$f" in
+    *.deb) dpkg-deb --fsys-tarfile "$f" | tar -t >/dev/null 2>&1 || { echo "broken package: ${f##*/}" >&2; broken=1; } ;;
+    *.rpm) rpm -K --nosignature "$f" >/dev/null 2>&1 || { echo "broken package: ${f##*/}" >&2; broken=1; } ;;
+  esac
+done
+[[ $broken -eq 0 ]] || exit 1
+data=("$DIST"/chiakey-data_*.deb)
+[[ ${#data[@]} -le 1 ]] || { echo "more than one chiakey-data .deb: ${data[*]##*/}" >&2; exit 1; }
+data=("$DIST"/chiakey-data_*.rpm)
+[[ ${#data[@]} -le 1 ]] || { echo "more than one chiakey-data .rpm: ${data[*]##*/}" >&2; exit 1; }
+
 title="千秋輸入法 Linux ${version}（IBus／Fcitx 5）"
 exists=0
 attached=""

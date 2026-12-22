@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.21)
 #   ibus-engine-chiakey   the IBus input method engine (Source/IBus)
 #   libchiakey.so         the Fcitx 5 input method addon (Source/Fcitx5)
 # and the lexicon they both read, installed once as its own package.
-project(chiakey_linux VERSION 2.1.0 LANGUAGES C CXX)
+project(chiakey_linux VERSION 2.1.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)

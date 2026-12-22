@@ -145,7 +145,7 @@ endif()
 # Linux has no system ECDSA; ON on a Mac only to test this verifier. Windows keeps CNG.
 option(CHIAKEY_OPENSSL_VERIFIER
        "Verify V2 lexicon signatures with OpenSSL (always on off Apple and Windows; ignored on Windows)" OFF)
-if(NOT WIN32 AND (CHIAKEY_OPENSSL_VERIFIER OR NOT APPLE))
+if(NOT WIN32 AND (CHIAKEY_OPENSSL_VERIFIER OR (NOT APPLE AND NOT ANDROID)))
     find_package(OpenSSL REQUIRED COMPONENTS Crypto)
     target_link_libraries(chiakey_core PUBLIC OpenSSL::Crypto)
     target_compile_definitions(chiakey_core PUBLIC CHIAKEY_OPENSSL_VERIFIER)
@@ -160,36 +160,38 @@ endif()
 
 # --- lexicon download --------------------------------------------------------
 
-# Separate from chiakey_core so the engine (and the TSF DLL) never links a
-# network library.
-add_library(chiakey_lexicon_download STATIC
-    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconDownload.cpp"
-    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconHttpFetcher.cpp")
-target_include_directories(chiakey_lexicon_download PRIVATE
-    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source")
-target_link_libraries(chiakey_lexicon_download PUBLIC chiakey_core)
-if(WIN32)
-    target_link_libraries(chiakey_lexicon_download PUBLIC winhttp)
-else()
-    find_package(CURL REQUIRED)
-    target_link_libraries(chiakey_lexicon_download PUBLIC CURL::libcurl)
-endif()
-if(APPLE)
-    # the system proxy settings
-    target_link_libraries(chiakey_lexicon_download PUBLIC "-framework CFNetwork")
-endif()
+if(NOT ANDROID)
+    # Separate from chiakey_core so the engine (and the TSF DLL) never links a
+    # network library.
+    add_library(chiakey_lexicon_download STATIC
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconDownload.cpp"
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source/LexiconHttpFetcher.cpp")
+    target_include_directories(chiakey_lexicon_download PRIVATE
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Source")
+    target_link_libraries(chiakey_lexicon_download PUBLIC chiakey_core)
+    if(WIN32)
+        target_link_libraries(chiakey_lexicon_download PUBLIC winhttp)
+    else()
+        find_package(CURL REQUIRED)
+        target_link_libraries(chiakey_lexicon_download PUBLIC CURL::libcurl)
+    endif()
+    if(APPLE)
+        # the system proxy settings
+        target_link_libraries(chiakey_lexicon_download PUBLIC "-framework CFNetwork")
+    endif()
 
-# What installers run to download, check and install a package; probes need a
-# process with no engine in use.
-add_executable(chiakey_lexicon_package_tool
-    "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tools/LexiconPackageTool.cpp")
-target_link_libraries(chiakey_lexicon_package_tool PRIVATE
-    chiakey_lexicon_download)
-# what the tool reports in its User-Agent when no --app-version is passed
-set(CHIAKEY_TOOL_VERSION "" CACHE STRING "App version of LexiconPackageTool")
-if(CHIAKEY_TOOL_VERSION)
-    target_compile_definitions(chiakey_lexicon_package_tool PRIVATE
-        CHIAKEY_VERSION_STRING="${CHIAKEY_TOOL_VERSION}")
+    # What installers run to download, check and install a package; probes need a
+    # process with no engine in use.
+    add_executable(chiakey_lexicon_package_tool
+        "${CHIAKEY_SOURCE}/Frameworks/ChiaKeyCore/Tools/LexiconPackageTool.cpp")
+    target_link_libraries(chiakey_lexicon_package_tool PRIVATE
+        chiakey_lexicon_download)
+    # what the tool reports in its User-Agent when no --app-version is passed
+    set(CHIAKEY_TOOL_VERSION "" CACHE STRING "App version of LexiconPackageTool")
+    if(CHIAKEY_TOOL_VERSION)
+        target_compile_definitions(chiakey_lexicon_package_tool PRIVATE
+            CHIAKEY_VERSION_STRING="${CHIAKEY_TOOL_VERSION}")
+    endif()
 endif()
 
 # --- smoke test --------------------------------------------------------------

@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Gboard-inspired dark palette -->
+    <color name="kb_background">#1B1D21</color>
+    <color name="kb_key_bg">#30343B</color>
+    <color name="kb_key_pressed">#454B54</color>
+    <color name="kb_func_key_bg">#25282E</color>
+    <color name="kb_func_key_pressed">#383D46</color>
+    <color name="kb_accent_key_bg">#8AB4F8</color>
+    <color name="kb_accent_key_pressed">#669DF6</color>
+    <color name="kb_key_text">#F1F3F4</color>
+    <color name="kb_func_key_text">#E0E3E8</color>
+    <color name="kb_accent_key_text">#17202A</color>
+    <color name="kb_hint_text">#9AA0A6</color>
+    <color name="kb_key_shadow">#44000000</color>
+    <color name="kb_strip_divider">#3C4043</color>
+    <color name="kb_composing_highlight">#4D8AB4F8</color>
+    <color name="kb_popup_bg">#3C4048</color>
+
+    <color name="color_primary">#8AB4F8</color>
+    <color name="color_surface">#24272C</color>
+    <color name="color_bg">#16181C</color>
+</resources>

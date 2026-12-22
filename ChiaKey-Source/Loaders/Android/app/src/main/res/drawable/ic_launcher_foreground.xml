@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Stylized keycap with clean keyboard glyph -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,36h48c3.3,0 6,2.7 6,6v24c0,3.3 -2.7,6 -6,6H30c-3.3,0 -6,-2.7 -6,-6V42C24,38.7 26.7,36 30,36z" />
+    <path
+        android:fillColor="#1A73E8"
+        android:pathData="M32,44h6v6h-6zM42,44h6v6h-6zM52,44h6v6h-6zM62,44h6v6h-6zM72,44h4v6h-4zM32,54h6v6h-6zM42,54h6v6h-6zM52,54h6v6h-6zM62,54h14v6h-14zM38,63h32v4h-32z" />
+</vector>

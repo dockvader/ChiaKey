@@ -240,3 +240,14 @@ __pycache__/
 
 # written by chiakey_lexicon_package_tests when run without a directory argument
 ChiaKey-Source/Frameworks/ChiaKeyCore/lexicon-package/
+
+# Android Gradle local outputs
+ChiaKey-Source/Loaders/Android/.gradle/
+ChiaKey-Source/Loaders/Android/.cxx/
+ChiaKey-Source/Loaders/Android/local.properties
+ChiaKey-Source/Loaders/Android/app/.cxx/
+ChiaKey-Source/Loaders/Android/app/build/
+ChiaKey-Source/Loaders/Android/build/
+*.apk
+*.aab
+

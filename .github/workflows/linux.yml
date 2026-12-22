@@ -76,7 +76,23 @@ jobs:
             libfcitx5core-dev libfcitx5config-dev libfcitx5utils-dev fcitx5-modules-dev \
             ibus dbus python3-gi gir1.2-ibus-1.0 fcitx5 fcitx5-modules
       - name: Build, test, package, install and test again
-        run: ChiaKey-Source/Loaders/Linux/Packaging/ci-build-and-test.sh build-linux lexicon
+        shell: bash
+        run: |
+          set -o pipefail
+          ChiaKey-Source/Loaders/Linux/Packaging/ci-build-and-test.sh build-linux lexicon 2>&1 | tee ci.log
+      # the error lines on the run's summary page, so a failure reads at a glance
+      - name: Summarize the failure
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### ${GITHUB_JOB} ${{ matrix.os }}${{ matrix.fedora }}"
+            echo '```'
+            grep -nE 'error:|FAIL|failed|Error [0-9]|CMake Error|No match|Problem' ci.log | grep -v 'fd limit' | head -30 | cut -c1-300
+            echo '--- last lines'
+            tail -n 30 ci.log | cut -c1-300
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: chiakey-linux-${{ matrix.os }}
@@ -116,7 +132,23 @@ jobs:
           name: lexicon
           path: lexicon
       - name: Build, test, package, install and test again
-        run: ChiaKey-Source/Loaders/Linux/Packaging/ci-build-and-test.sh build-linux lexicon
+        shell: bash
+        run: |
+          set -o pipefail
+          ChiaKey-Source/Loaders/Linux/Packaging/ci-build-and-test.sh build-linux lexicon 2>&1 | tee ci.log
+      # the error lines on the run's summary page, so a failure reads at a glance
+      - name: Summarize the failure
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### ${GITHUB_JOB} ${{ matrix.os }}${{ matrix.fedora }}"
+            echo '```'
+            grep -nE 'error:|FAIL|failed|Error [0-9]|CMake Error|No match|Problem' ci.log | grep -v 'fd limit' | head -30 | cut -c1-300
+            echo '--- last lines'
+            tail -n 30 ci.log | cut -c1-300
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         with:
           name: chiakey-linux-fedora${{ matrix.fedora }}

@@ -65,9 +65,7 @@ sudo dnf install ./chiakey-data_*_noarch.rpm ./fcitx5-chiakey_*_fedora45_x86_64.
   右 Shift 由千秋切換中英。要讓左 Shift 也交給千秋，到「Fcitx 設定 → 全域選項」把
   「Temporarily switch between first and current Input Method」這個快速鍵清空。
 - **少數程式可能打不出中文。** 自帶 Qt 而沒附輸入法外掛的程式（例如用 pip 安裝的 PyQt5 程式）不會把按鍵交給任何輸入法。
-- **少數 Ubuntu 22.04 電腦上，IBus 版的輸入法選單可能沒有中英切換、「暫停學習」「聯想詞」等項目，右上角圖示停在「千」**
-  （乾淨安裝的 22.04 測試正常，原因還在查）。打字不受影響，單按 Shift 一樣能切中英；其他設定可以直接編輯
-  `~/.config/chiakey/chiakey.conf`，改完切到別的視窗再切回來就會生效。
+- **裝好後輸入法選單沒有中英切換、「暫停學習」等項目，或圖示停在「千」？** 打字不受影響；登出再登入或重開機一次，選單就會出現。
 - **移除：** `sudo apt remove ibus-chiakey fcitx5-chiakey chiakey-data` 或
   `sudo dnf remove ibus-chiakey fcitx5-chiakey chiakey-data`，然後登出再登入。
   設定與學習記錄不會一起刪掉；要清除就刪 `~/.config/chiakey` 和 `~/.local/share/chiakey`。

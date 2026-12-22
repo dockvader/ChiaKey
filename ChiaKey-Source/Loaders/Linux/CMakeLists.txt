@@ -107,7 +107,9 @@ if(CHIAKEY_FCITX5)
 
     add_library(chiakey-fcitx5 MODULE Source/Fcitx5/ChiaKeyFcitx5.cpp)
     # Fcitx loads Library=libchiakey from its addon directory
-    set_target_properties(chiakey-fcitx5 PROPERTIES OUTPUT_NAME chiakey PREFIX "lib")
+    # newer Fcitx headers (5.1.10 and later) use std::span
+    set_target_properties(chiakey-fcitx5 PROPERTIES OUTPUT_NAME chiakey PREFIX "lib"
+        CXX_STANDARD 20 CXX_STANDARD_REQUIRED ON)
     target_link_libraries(chiakey-fcitx5 PRIVATE chiakey_linux_config Fcitx5::Core Fcitx5::Utils)
     target_compile_options(chiakey-fcitx5 PRIVATE ${CHIAKEY_HOST_WARNINGS})
     # export only Fcitx's entry point: the statically linked core (SQLite

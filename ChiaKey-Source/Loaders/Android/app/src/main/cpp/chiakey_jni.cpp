@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "ChiaKeyCore/ChiaKeyCore.h"
+#include "FastZhuyinIndex.h"
 #include "OVBase.h"
 #include "OVKey.h"
 
@@ -145,10 +146,12 @@ struct BridgeState {
   std::unique_ptr<ChiaKey::Engine> engine;
   sqlite3* associatedDb = nullptr;
   sqlite3_stmt* associatedStmt = nullptr;
+  ChiaKeyAndroid::FastZhuyinIndex fastIndex;
   std::string pendingCommit;
   bool associatedEnabled = true;
 
   void closeAssociatedDbLocked() {
+    fastIndex.clear();
     if (associatedStmt) {
       sqlite3_finalize(associatedStmt);
       associatedStmt = nullptr;
@@ -178,6 +181,13 @@ struct BridgeState {
         sqlite3_finalize(associatedStmt);
         associatedStmt = nullptr;
       }
+    }
+    if (fastIndex.loadFromSqlite(associatedDb)) {
+      __android_log_print(ANDROID_LOG_INFO, kLogTag,
+                          "FastZhuyinIndex loaded %zu entries", fastIndex.entryCount());
+    } else {
+      __android_log_print(ANDROID_LOG_WARN, kLogTag,
+                          "FastZhuyinIndex failed to load unigrams from %s", lexiconDbPath.c_str());
     }
   }
 
@@ -560,6 +570,54 @@ Java_org_chiakey_android_core_ChiaKeyNative_nativeQueryAssociatedPhrases(
   }
   sqlite3_reset(state.associatedStmt);
   return MakeStringArray(env, results);
+}
+
+JNIEXPORT jobject JNICALL
+Java_org_chiakey_android_core_ChiaKeyNative_nativeQueryFastZhuyin(
+    JNIEnv* env, jobject /*thiz*/, jstring jZhuyin, jint limit) {
+  BridgeState& state = GetState();
+  std::lock_guard<std::mutex> lock(state.mutex);
+  if (limit <= 0 || state.fastIndex.entryCount() == 0) return nullptr;
+
+  const std::string zhuyin = JStringToUtf8(env, jZhuyin);
+  const ChiaKeyAndroid::FastQueryResult res =
+      state.fastIndex.query(zhuyin, static_cast<size_t>(limit));
+
+  jclass cls = env->FindClass("org/chiakey/android/core/FastZhuyinResult");
+  if (!cls) return nullptr;
+  jmethodID ctor = env->GetMethodID(
+      cls, "<init>",
+      "([Ljava/lang/String;[Ljava/lang/String;[ILjava/lang/String;)V");
+  if (!ctor) {
+    env->DeleteLocalRef(cls);
+    return nullptr;
+  }
+
+  std::vector<std::string> candidateTexts;
+  std::vector<jint> consumed;
+  candidateTexts.reserve(res.candidates.size());
+  consumed.reserve(res.candidates.size());
+  for (const auto& c : res.candidates) {
+    candidateTexts.push_back(c.text);
+    consumed.push_back(static_cast<jint>(c.consumedSyllables));
+  }
+
+  jobjectArray jSyllables = MakeStringArray(env, res.syllableTexts);
+  jobjectArray jCandidates = MakeStringArray(env, candidateTexts);
+  jintArray jConsumed = env->NewIntArray(static_cast<jsize>(consumed.size()));
+  if (!consumed.empty()) {
+    env->SetIntArrayRegion(jConsumed, 0, static_cast<jsize>(consumed.size()), consumed.data());
+  }
+  jstring jBest = Utf8ToJString(env, res.bestPreviewText);
+
+  jobject out = env->NewObject(cls, ctor, jSyllables, jCandidates, jConsumed, jBest);
+
+  env->DeleteLocalRef(jSyllables);
+  env->DeleteLocalRef(jCandidates);
+  env->DeleteLocalRef(jConsumed);
+  env->DeleteLocalRef(jBest);
+  env->DeleteLocalRef(cls);
+  return out;
 }
 
 JNIEXPORT jstring JNICALL

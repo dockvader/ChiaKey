@@ -2,34 +2,73 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/kb_background"
+    android:background="@android:color/transparent"
     android:orientation="vertical">
 
-    <org.chiakey.android.ime.CandidateStripView
-        android:id="@+id/candidate_strip"
+    <!-- Zhuyin composing preview bar slightly above the candidate / associated words strip -->
+    <HorizontalScrollView
+        android:id="@+id/zhuyin_preview_scroll"
         android:layout_width="match_parent"
-        android:layout_height="42dp" />
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginBottom="4dp"
+        android:fillViewport="false"
+        android:scrollbars="none"
+        android:visibility="gone">
 
-    <View
+        <TextView
+            android:id="@+id/txt_zhuyin_preview"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:background="@drawable/zhuyin_preview_bg"
+            android:elevation="2dp"
+            android:fontFamily="sans-serif-medium"
+            android:letterSpacing="0.06"
+            android:minHeight="28dp"
+            android:gravity="center_vertical"
+            android:paddingStart="12dp"
+            android:paddingTop="3dp"
+            android:paddingEnd="12dp"
+            android:paddingBottom="3dp"
+            android:singleLine="true"
+            android:textColor="@color/kb_preview_text"
+            android:textSize="15sp" />
+    </HorizontalScrollView>
+
+    <LinearLayout
         android:layout_width="match_parent"
-        android:layout_height="1px"
-        android:background="@color/kb_strip_divider" />
+        android:layout_height="wrap_content"
+        android:background="@color/kb_background"
+        android:orientation="vertical">
 
-    <FrameLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content">
-
-        <org.chiakey.android.ime.KeyboardView
-            android:id="@+id/keyboard_view"
+        <org.chiakey.android.ime.CandidateStripView
+            android:id="@+id/candidate_strip"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+            android:layout_height="42dp" />
 
-        <org.chiakey.android.ime.CandidateGridView
-            android:id="@+id/candidate_grid"
+        <View
             android:layout_width="match_parent"
-            android:layout_height="220dp"
-            android:visibility="gone" />
+            android:layout_height="1px"
+            android:background="@color/kb_strip_divider" />
 
-    </FrameLayout>
+        <FrameLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content">
+
+            <org.chiakey.android.ime.KeyboardView
+                android:id="@+id/keyboard_view"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <org.chiakey.android.ime.CandidateGridView
+                android:id="@+id/candidate_grid"
+                android:layout_width="match_parent"
+                android:layout_height="220dp"
+                android:visibility="gone" />
+
+        </FrameLayout>
+
+    </LinearLayout>
 
 </LinearLayout>

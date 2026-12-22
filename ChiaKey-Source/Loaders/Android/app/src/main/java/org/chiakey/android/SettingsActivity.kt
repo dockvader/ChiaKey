@@ -21,6 +21,7 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchSound.isChecked = prefs.soundOnKeypress
         binding.switchPopup.isChecked = prefs.keyPopupPreview
         binding.switchSpaceSwipe.isChecked = prefs.spaceCursorSwipeEnabled
+        binding.switchFastZhuyin.isChecked = prefs.fastZhuyinEnabled
         binding.switchAssociated.isChecked = prefs.associatedPhrasesEnabled
         binding.switchLearning.isChecked = prefs.learningEnabled
 
@@ -41,6 +42,9 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.switchSpaceSwipe.setOnCheckedChangeListener { _, checked ->
             prefs.spaceCursorSwipeEnabled = checked
+        }
+        binding.switchFastZhuyin.setOnCheckedChangeListener { _, checked ->
+            prefs.fastZhuyinEnabled = checked
         }
         binding.switchAssociated.setOnCheckedChangeListener { _, checked ->
             prefs.associatedPhrasesEnabled = checked

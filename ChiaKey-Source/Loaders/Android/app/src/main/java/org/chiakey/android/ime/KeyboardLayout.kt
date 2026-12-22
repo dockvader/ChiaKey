@@ -116,7 +116,7 @@ object KeyboardLayouts {
                 KeySpec("?123", "", KeyType.SWITCH_SYMBOLS, weight = 1.45f, isFunctional = true),
                 KeySpec("，", "，", KeyType.PUNCT_COMMA, weight = 1.0f, longPressOutput = "、", isFunctional = true),
                 KeySpec("🌐", "", KeyType.GLOBE, weight = 1.0f, isFunctional = true),
-                KeySpec("注音", " ", KeyType.SPACE, weight = 4.2f),
+                KeySpec("注音", " ", KeyType.SPACE, weight = 4.2f, longPressOutput = "ˉ", hint = "ˉ"),
                 KeySpec("。", "。", KeyType.PUNCT_PERIOD, weight = 1.0f, longPressOutput = "？", isFunctional = true),
                 KeySpec("↵", "", KeyType.ENTER, weight = 1.55f, isAccent = true, isFunctional = true)
             )

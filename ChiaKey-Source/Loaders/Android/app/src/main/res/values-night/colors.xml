@@ -16,6 +16,8 @@
     <color name="kb_strip_divider">#3C4043</color>
     <color name="kb_composing_highlight">#4D8AB4F8</color>
     <color name="kb_popup_bg">#3C4048</color>
+    <color name="kb_preview_bg">#292D34</color>
+    <color name="kb_preview_text">#8AB4F8</color>
 
     <color name="color_primary">#8AB4F8</color>
     <color name="color_surface">#24272C</color>

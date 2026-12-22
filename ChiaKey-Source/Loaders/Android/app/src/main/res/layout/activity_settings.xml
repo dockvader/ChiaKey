@@ -18,10 +18,17 @@
             android:textStyle="bold" />
 
         <androidx.appcompat.widget.SwitchCompat
-            android:id="@+id/switch_associated"
+            android:id="@+id/switch_fast_zhuyin"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
+            android:minHeight="48dp"
+            android:text="快拼模式（免打聲調即時選字）" />
+
+        <androidx.appcompat.widget.SwitchCompat
+            android:id="@+id/switch_associated"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
             android:minHeight="48dp"
             android:text="顯示千秋關聯詞（聯想詞）" />
 

@@ -20,7 +20,7 @@ class KeyboardLayoutTest {
         assertEquals(expected, bopomofoOutputs)
 
         assertTrue(keys.any { it.type == KeyType.BACKSPACE })
-        assertTrue(keys.any { it.type == KeyType.SPACE })
+        assertTrue(keys.any { it.type == KeyType.SPACE && it.longPressOutput == "ˉ" })
         assertTrue(keys.any { it.type == KeyType.ENTER })
         assertTrue(keys.any { it.type == KeyType.GLOBE })
         assertTrue(keys.any { it.type == KeyType.SWITCH_SYMBOLS })

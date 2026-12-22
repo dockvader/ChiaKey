@@ -222,6 +222,12 @@ class KeyboardView @JvmOverloads constructor(
                     spaceLabelPaint.textSize = 13f * dp
                     val fm = spaceLabelPaint.fontMetrics
                     canvas.drawText(spec.label, cx, cy - (fm.ascent + fm.descent) * 0.5f, spaceLabelPaint)
+                    val hint = spec.hint
+                    if (!hint.isNullOrEmpty()) {
+                        hintPaint.color = colorHintText
+                        hintPaint.textSize = 10f * dp
+                        canvas.drawText(hint, r.right - 6f * dp, r.top + 12f * dp, hintPaint)
+                    }
                 }
                 KeyType.ENTER -> {
                     textPaint.color = colorAccentKeyText
@@ -290,6 +296,18 @@ class KeyboardView @JvmOverloads constructor(
                     spaceStartX = x
                     spaceAccumulatedSteps = 0
                     spaceSwiped = false
+                    val longPressOut = hit.spec.longPressOutput
+                    if (!longPressOut.isNullOrEmpty()) {
+                        val r = Runnable {
+                            if (!spaceSwiped) {
+                                longPressTriggered += pointerId
+                                performFeedback(light = true)
+                                listener?.onKeyTap(hit.spec, isLongPress = true)
+                            }
+                        }
+                        longPressRunnables[pointerId] = r
+                        handler.postDelayed(r, LONG_PRESS_MS)
+                    }
                 } else {
                     if (popupEnabled && !hit.spec.isFunctional) {
                         showPopup(hit)
@@ -316,6 +334,9 @@ class KeyboardView @JvmOverloads constructor(
                     if (idx >= 0) {
                         val dx = event.getX(idx) - spaceStartX
                         val totalSteps = (dx / spaceSwipeStepPx).toInt()
+                        if (abs(dx) >= spaceSwipeStepPx * 0.6f) {
+                            cancelLongPress(spacePointerId)
+                        }
                         if (totalSteps != spaceAccumulatedSteps) {
                             if (abs(dx) >= spaceSwipeStepPx) spaceSwiped = true
                             val delta = totalSteps - spaceAccumulatedSteps
@@ -338,8 +359,9 @@ class KeyboardView @JvmOverloads constructor(
                         KeyType.BACKSPACE -> stopBackspaceRepeat()
                         KeyType.SPACE -> {
                             val wasSwiped = spaceSwiped && pointerId == spacePointerId
+                            val wasLong = longPressTriggered.remove(pointerId)
                             if (pointerId == spacePointerId) spacePointerId = -1
-                            if (!wasSwiped) {
+                            if (!wasSwiped && !wasLong) {
                                 listener?.onKeyTap(kb.spec, isLongPress = false)
                             }
                         }

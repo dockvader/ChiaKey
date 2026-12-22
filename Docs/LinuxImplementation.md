@@ -20,6 +20,8 @@ ibus-daemon
 - `Session` 把 X keysym 與 IBus modifier 轉成 `ChiaKey::KeyEvent`，規則與 Windows 版相同：
   沒有組字時，編輯鍵（Enter、Backspace、方向鍵等）、Ctrl/Alt 組合鍵與數字鍵盤交給 app；
   組字中被引擎拒絕的可列印字元，先送出組字再輸入該字，不插進組字中間。
+- 程式告知焦點欄位是密碼或 PIN（IBus content type）時，所有按鍵直接交給程式，不進引擎，
+  也就不顯示注音、不學習；進入這種欄位時先送出組字。做法與 ibus-chewing 相同。
 - 單按 Shift（放開時判斷）切換中英；Shift+Tab 補全手勢的 Shift 放開交給引擎（`wantsShiftRelease`）。
   中英狀態整個行程共用。
 - 顯示：`committedText` 用 `commit_text`，組字（注音插在游標處）用 preedit，選取區段加底色；
@@ -32,6 +34,7 @@ ibus-daemon
 - `~/.config/chiakey/chiakey.conf`（GKeyFile）存 host 的設定，第一次啟動時寫入帶註解的預設值；
   focus in 時檢查 mtime，有改就重新套用（`Runtime::setConfig`），不必重開 IBus。
 - 面板屬性：中英切換、暫停學習、聯想詞（寫回設定檔）、開啟設定檔（`xdg-open`）。
+  在 focus in、enable 與 reset 時都會送給面板（同 ibus-chewing），面板漏收一次還有下一次。
 - 學習記錄與使用者詞：`~/.local/share/chiakey`（`RuntimePaths::writablePath`）。
 - 詞庫：套件內附 V2 套件於 `/usr/share/chiakey/LexiconV2`，以 `lexiconDatabasePath` 載入。
   開發與測試可用環境變數 `CHIAKEY_LEXICON_DB` 指定別的 `lexicon.db`。

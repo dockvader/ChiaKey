@@ -117,6 +117,20 @@ check(key(ord("s")), "a second Shift brings Chinese back")
 ic.reset()
 pump()
 
+# a password field: every key reaches the app untouched, nothing composes
+preedits_before = len(preedits)
+ic.set_content_type(IBus.InputPurpose.PASSWORD, 0)
+pump()
+check(not key(ord("s")) and not key(ord("u")) and not key(ord("3")),
+      "in a password field, keys go to the app")
+check(not [p for p in preedits[preedits_before:] if p[0]],
+      "in a password field, no Bopomofo is shown")
+ic.set_content_type(IBus.InputPurpose.FREE_FORM, 0)
+pump()
+check(key(ord("s")), "after the password field, typing composes again")
+ic.reset()
+pump()
+
 ic.focus_out()
 pump()
 print("all passed" if failures == 0 else "%d failed" % failures, flush=True)

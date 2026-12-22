@@ -276,6 +276,57 @@ TEST_F(SessionTest, SwitchingModeWithTheCandidatesOpenCommitsTheComposition) {
   EXPECT_FALSE(d.candidatesVisible);
 }
 
+// --- password and PIN fields ------------------------------------------------------------
+
+TEST_F(SessionTest, APasswordFieldGetsEveryKeyUntouched) {
+  session().setPasswordField(true);
+  EXPECT_FALSE(Key('s'));
+  EXPECT_FALSE(Key('u'));
+  EXPECT_FALSE(Key('3'));
+  EXPECT_FALSE(Key(' '));
+  EXPECT_FALSE(Key(Keysym::Return));
+  EXPECT_FALSE(Key(Keysym::BackSpace));
+  EXPECT_FALSE(session().composing()) << "nothing reached the engine";
+  const Display d = session().display();
+  EXPECT_TRUE(d.preedit.empty()) << "no Bopomofo on screen";
+  EXPECT_TRUE(d.commit.empty());
+}
+
+TEST_F(SessionTest, EnteringAPasswordFieldCommitsTheComposition) {
+  Type(session(), "su3cl3");
+  session().setPasswordField(true);
+  const Display d = session().display();
+  EXPECT_EQ(d.commit, "你好");
+  EXPECT_TRUE(d.preedit.empty());
+}
+
+TEST_F(SessionTest, EnteringAPasswordFieldClosesTheCandidates) {
+  Type(session(), "su3");
+  Key(' ');
+  session().setPasswordField(true);
+  const Display d = session().display();
+  EXPECT_FALSE(d.candidatesVisible);
+  EXPECT_EQ(d.commit, "你");
+  EXPECT_FALSE(session().selectCandidateOnPage(0));
+  EXPECT_FALSE(session().sendKeyCode(OpenVanilla::OVKeyCode::Down));
+}
+
+TEST_F(SessionTest, ShiftSwitchesNothingInAPasswordField) {
+  session().setPasswordField(true);
+  TapShift(session());
+  EXPECT_TRUE(session().chineseMode());
+  EXPECT_FALSE(session().takeModeChanged());
+}
+
+TEST_F(SessionTest, LeavingAPasswordFieldTypesChineseAgain) {
+  session().setPasswordField(true);
+  EXPECT_TRUE(session().passwordField());
+  session().setPasswordField(false);
+  EXPECT_FALSE(session().passwordField());
+  Type(session(), "su3");
+  EXPECT_EQ(session().display().preedit, "你");
+}
+
 // --- commit and reset ------------------------------------------------------------------
 
 TEST_F(SessionTest, CommitCompositionLeavesNothingComposed) {

@@ -249,6 +249,13 @@ gboolean ProcessKeyEvent(IBusEngine* engine, guint keyval, guint /*keycode*/, gu
   return handled;
 }
 
+// Sends the panel this engine's menu. Done on focus in, enable and reset, as
+// ibus-chewing does, so a panel that missed one registration gets another.
+void RegisterProperties(ChiaKeyIBusEngine* self) {
+  UpdateProperties(self, false);
+  ibus_engine_register_properties(IBUS_ENGINE(self), self->properties);
+}
+
 // An input field got focus: pick up edited settings and the mode another
 // context switched to, and give the panel this engine's menu.
 void FocusIn(IBusEngine* engine) {
@@ -256,8 +263,7 @@ void FocusIn(IBusEngine* engine) {
   ReloadConfigIfChanged();
   ApplySessionSettings(self);
   self->session->setChineseMode(TheHost().chinese);
-  UpdateProperties(self, false);
-  ibus_engine_register_properties(engine, self->properties);
+  RegisterProperties(self);
   Refresh(self);
 }
 
@@ -277,6 +283,19 @@ void Reset(IBusEngine* engine) {
   ibus_engine_hide_preedit_text(engine);
   ibus_engine_hide_lookup_table(engine);
   ibus_engine_hide_auxiliary_text(engine);
+  RegisterProperties(self);
+}
+
+// This input method was chosen.
+void Enable(IBusEngine* engine) { RegisterProperties(Self(engine)); }
+
+// What the focused field takes (IBusInputPurpose); a password or PIN field
+// gets every key untouched.
+void SetContentType(IBusEngine* engine, guint purpose, guint /*hints*/) {
+  ChiaKeyIBusEngine* self = Self(engine);
+  self->session->setPasswordField(purpose == IBUS_INPUT_PURPOSE_PASSWORD ||
+                                  purpose == IBUS_INPUT_PURPOSE_PIN);
+  Refresh(self);
 }
 
 // Another input method was chosen.
@@ -355,7 +374,9 @@ static void chiakey_ibus_engine_class_init(ChiaKeyIBusEngineClass* klass) {
   engine->focus_in = FocusIn;
   engine->focus_out = FocusOut;
   engine->reset = Reset;
+  engine->enable = Enable;
   engine->disable = Disable;
+  engine->set_content_type = SetContentType;
   engine->page_up = PageUp;
   engine->page_down = PageDown;
   engine->cursor_up = CursorUp;

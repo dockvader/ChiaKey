@@ -58,6 +58,11 @@ bool Session::handle(int keyCode, const std::string& text,
 }
 
 bool Session::processKey(uint32_t keyval, uint32_t state) {
+  // a password never reaches the engine: not shown as Bopomofo, not learned
+  if (password_) {
+    shiftAlone_ = false;
+    return false;
+  }
   const bool release = state & kReleaseMask;
   const bool isShift = keyval == Keysym::Shift_L || keyval == Keysym::Shift_R;
   const uint32_t chords = kControlMask | kMod1Mask | kSuperMask | kMetaMask;
@@ -130,7 +135,7 @@ bool Session::processKey(uint32_t keyval, uint32_t state) {
 }
 
 bool Session::selectCandidateOnPage(unsigned indexInPage) {
-  if (!engine_) return false;
+  if (!engine_ || password_) return false;
   const ChiaKey::EngineState state = engine_->snapshot();
   const ChiaKey::CandidateState& panel = state.candidateState;
   if (!panel.visible || panel.candidatesPerPage == 0) return false;
@@ -142,7 +147,7 @@ bool Session::selectCandidateOnPage(unsigned indexInPage) {
 }
 
 bool Session::sendKeyCode(int keyCode) {
-  if (!engine_ || !composing()) return false;
+  if (!engine_ || password_ || !composing()) return false;
   return handle(keyCode, "", ChiaKey::KeyModifiers());
 }
 
@@ -181,6 +186,13 @@ void Session::setChineseMode(bool chinese) {
   if (chinese == chinese_) return;
   commitComposition();
   chinese_ = chinese;
+}
+
+void Session::setPasswordField(bool password) {
+  if (password == password_) return;
+  if (password) commitComposition();
+  password_ = password;
+  shiftAlone_ = false;
 }
 
 bool Session::takeModeChanged() {

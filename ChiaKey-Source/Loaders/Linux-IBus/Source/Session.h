@@ -59,6 +59,8 @@ struct Display {
 // - A lone Shift (pressed and released with nothing in between) switches
 //   between Chinese and English; in English every key goes to the app.
 // - Key releases always reach the app, so its own Shift state stays right.
+// - In a password or PIN field every key goes to the app untouched, as
+//   ibus-chewing and ibus-libpinyin do: nothing is shown and nothing learned.
 //
 // After any call that may change what is shown, the host calls display().
 class Session {
@@ -97,6 +99,11 @@ class Session {
   // its mode indicator and share the mode with other input contexts.
   bool takeModeChanged();
 
+  // The app says the focused field takes a password or PIN (IBus content
+  // type). Entering one commits what is being composed.
+  void setPasswordField(bool password);
+  bool passwordField() const { return password_; }
+
   // settings: ShiftTogglesMode, HorizontalCandidates
   void setShiftTogglesMode(bool value) { shiftToggles_ = value; }
   void setHorizontalCandidates(bool value) { horizontal_ = value; }
@@ -116,6 +123,7 @@ class Session {
   bool shiftToggles_ = true;
   bool horizontal_ = false;
   bool modeChanged_ = false;
+  bool password_ = false;
   // a Shift went down with nothing else since
   bool shiftAlone_ = false;
 };

@@ -1,0 +1,116 @@
+name: Android
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - '**'
+    paths:
+      - 'ChiaKey-Source/Loaders/Android/**'
+      - 'ChiaKey-Source/Frameworks/**'
+      - 'ChiaKey-Source/ModulePackages/OVIMMandarin/**'
+      - 'ChiaKey-Source/ModulePackages/OVIMGeneric/**'
+      - '.github/workflows/android.yml'
+  pull_request:
+    paths:
+      - 'ChiaKey-Source/Loaders/Android/**'
+      - 'ChiaKey-Source/Frameworks/**'
+      - 'ChiaKey-Source/ModulePackages/OVIMMandarin/**'
+      - 'ChiaKey-Source/ModulePackages/OVIMGeneric/**'
+      - '.github/workflows/android.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.8
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.8'
+
+      - name: Install Android SDK, NDK, and CMake
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          set +o pipefail
+          yes | "$SDKMANAGER" --licenses > /dev/null
+          set -o pipefail
+          "$SDKMANAGER" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "ndk;27.2.12479018" \
+            "cmake;3.22.1"
+
+      - name: Run unit tests and assemble debug APK
+        shell: bash
+        working-directory: ChiaKey-Source/Loaders/Android
+        run: |
+          set -euo pipefail
+          gradle --no-daemon testDebugUnitTest assembleDebug 2>&1 | tee "$RUNNER_TEMP/android-ci.log"
+
+      - name: Prepare APK artifact and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/android
+          cp ChiaKey-Source/Loaders/Android/app/build/outputs/apk/debug/app-debug.apk \
+            artifacts/android/chiakey-android-debug.apk
+          (cd artifacts/android && sha256sum chiakey-android-debug.apk > SHA256SUMS)
+          {
+            echo "### Android Debug APK"
+            echo "- Commit: \`${GITHUB_SHA:0:7}\`"
+            echo "- Size: \`$(du -h artifacts/android/chiakey-android-debug.apk | cut -f1)\`"
+            echo "- SHA-256: \`$(cut -d' ' -f1 artifacts/android/SHA256SUMS)\`"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Summarize the failure
+        if: failure()
+        shell: bash
+        run: |
+          {
+            echo "### Android CI failure"
+            echo '```'
+            if [ -f "$RUNNER_TEMP/android-ci.log" ]; then
+              grep -nE 'error:|ERROR:|FAIL|FAILED|Exception|CMake Error' "$RUNNER_TEMP/android-ci.log" | head -n 30 | cut -c1-300
+              echo '--- last lines'
+              tail -n 30 "$RUNNER_TEMP/android-ci.log" | cut -c1-300
+            else
+              echo "No build log captured."
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chiakey-android-debug-apk
+          path: |
+            artifacts/android/chiakey-android-debug.apk
+            artifacts/android/SHA256SUMS
+          retention-days: 14
+          if-no-files-found: error
+
+      - name: Upload unit test reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chiakey-android-test-reports
+          path: ChiaKey-Source/Loaders/Android/app/build/reports/tests/testDebugUnitTest/
+          if-no-files-found: ignore
